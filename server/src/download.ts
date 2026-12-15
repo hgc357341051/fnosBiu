@@ -681,17 +681,66 @@ class DownloadCore extends EventEmitter {
   private async setDownloadBytes(): Promise<void> {
     this.totalBytes = 0;
     if (this.audioUrl) {
-      const size = await this.getContentLength(this.audioUrl);
-      if (!size) throw new Error("无法获取音频文件大小");
-      this.audioTotalBytes = size;
-      this.totalBytes += size;
+      const probe = await this.probeMediaSize(this.audioUrl);
+      if (!probe.size) throw new Error("无法获取音频文件大小");
+      if (probe.size < 1024) {
+        throw new Error(
+          `音频流异常：CDN 报告大小仅 ${probe.size} 字节（探测方式=${probe.via} ` +
+            `Content-Type=${probe.contentType ?? "?"}），内容极可能无效。请重试；持续失败请反馈 app.log`,
+        );
+      }
+      this.audioTotalBytes = probe.size;
+      this.totalBytes += probe.size;
     }
     if (this.outputFileType === "video") {
-      const size = await this.getContentLength(this.videoUrl!);
-      if (!size) throw new Error("无法获取视频文件大小");
-      this.videoTotalBytes = size;
-      this.totalBytes += size;
+      const probe = await this.probeMediaSize(this.videoUrl!);
+      if (!probe.size) throw new Error("无法获取视频文件大小");
+      if (probe.size < 1024) {
+        throw new Error(`视频流异常：CDN 报告大小仅 ${probe.size} 字节（探测方式=${probe.via}）`);
+      }
+      this.videoTotalBytes = probe.size;
+      this.totalBytes += probe.size;
     }
+  }
+
+  /**
+   * 探测媒体真实总大小（v1.0.8）。
+   * 真机案例（v1.0.7）：B站 CDN 某节点对 HEAD 返回错误的 content-length（18B），
+   * 旧逻辑完全信任它 → 只下载 18 字节 → ffmpeg 报 `moov atom not found`。
+   * 现以 GET `Range: bytes=0-0` 响应的 Content-Range 总长为权威值，HEAD 仅兜底。
+   */
+  private async probeMediaSize(url: string): Promise<{ size: number; contentType?: string; via: string }> {
+    const base = { headers: this.getHeaders(), timeoutMs: 10_000, retries: 2, signal: this.abortSignal };
+    const pick = (v: string | string[] | undefined): string | undefined =>
+      (Array.isArray(v) ? v[0] : v) as string | undefined;
+
+    // 1) 权威：GET Range bytes=0-0 → Content-Range "bytes 0-0/<total>"
+    try {
+      const { stream, statusCode, headers } = await requestStream(url, {
+        ...base,
+        headers: { ...base.headers, Range: "bytes=0-0" },
+      });
+      stream.destroy();
+      const contentType = pick(headers["content-type"]);
+      if (statusCode === 206) {
+        const contentRange = pick(headers["content-range"]);
+        const total = contentRange ? Number(contentRange.split("/")[1]) : NaN;
+        if (Number.isFinite(total) && total > 0) return { size: total, contentType, via: "content-range" };
+      }
+      const cl = Number(pick(headers["content-length"]) ?? 0);
+      if (statusCode === 200 && Number.isFinite(cl) && cl > 0) return { size: cl, contentType, via: "content-length" };
+    } catch {
+      /* 兜底继续 */
+    }
+    // 2) HEAD 兜底（不可信，仅当 Range 探测失败）
+    try {
+      const response = await requestText(url, { ...base, method: "HEAD" });
+      const cl = Number(pick(response.headers["content-length"]) ?? 0);
+      if (Number.isFinite(cl) && cl > 0) return { size: cl, via: "HEAD" };
+    } catch {
+      /* 全部失败 */
+    }
+    return { size: 0, via: "none" };
   }
 
   private async convertTempFileByFFmpeg(): Promise<void> {
@@ -730,27 +779,6 @@ class DownloadCore extends EventEmitter {
     await removeDirOrFile(this.tempDir);
   }
 
-  private async getContentLength(url: string): Promise<number> {
-    const options = { headers: this.getHeaders(), timeoutMs: 10_000, retries: 3, signal: this.abortSignal };
-    const parseLen = (value: string | string[] | undefined) => {
-      const raw = Array.isArray(value) ? value[0] : value;
-      return raw ? parseInt(raw, 10) : 0;
-    };
-    try {
-      const response = await requestText(url, { ...options, method: "HEAD" });
-      return parseLen(response.headers["content-length"]);
-    } catch {
-      try {
-        const { stream, headers } = await requestStream(url, options);
-        stream.destroy(); // 只需 content-length，立即取消下载
-        return parseLen(headers["content-length"]);
-      } catch (err) {
-        console.error(`[download] 获取文件大小失败: ${url}`, err);
-        return 0;
-      }
-    }
-  }
-
   private getHeaders(): Record<string, string> {
     return { Origin: "https://www.bilibili.com", Referer: "https://www.bilibili.com", "User-Agent": UserAgent };
   }
@@ -784,13 +812,13 @@ class DownloadCore extends EventEmitter {
     destPath: string;
     range?: { start: number; end: number };
     offset?: number;
-  }): Promise<void> {
+  }): Promise<{ statusCode: number; contentType?: string }> {
     const url = type === "audio" ? this.audioUrl : this.videoUrl;
     if (!url) throw new Error(`${type} url 缺失`);
     const headers: Record<string, string> = { ...this.getHeaders() };
     if (range) headers.Range = `bytes=${range.start + offset}-${range.end}`;
 
-    const { stream } = await requestStream(url, {
+    const { stream, statusCode, headers: respHeaders } = await requestStream(url, {
       method: "GET",
       headers,
       signal: this.abortSignal,
@@ -804,6 +832,10 @@ class DownloadCore extends EventEmitter {
     await pipeline(stream, fs.createWriteStream(destPath, { flags: offset > 0 ? "a" : "w" }), {
       signal: this.abortSignal,
     });
+    const contentType = Array.isArray(respHeaders["content-type"])
+      ? respHeaders["content-type"][0]
+      : respHeaders["content-type"];
+    return { statusCode, contentType };
   }
 
   private async downloadChunks(): Promise<void> {
@@ -867,7 +899,16 @@ class DownloadCore extends EventEmitter {
     destPath: string;
     offset?: number;
   }): Promise<void> {
-    await this.processDownload({ type, destPath, range: { start, end }, offset });
+    const res = await this.processDownload({ type, destPath, range: { start, end }, offset });
+    const expected = end - start + 1;
+    const actual = fs.existsSync(destPath) ? fs.statSync(destPath).size : 0;
+    if (actual !== expected) {
+      await removeDirOrFile(destPath);
+      throw new Error(
+        `分块 ${name} 大小异常：预期 ${expected} 字节，实际 ${actual} 字节（HTTP ${res.statusCode} ` +
+          `${res.contentType ?? ""}）。CDN 可能不支持 Range 或返回了错误内容，请重试`,
+      );
+    }
     const idx = this.chunks.findIndex((c) => c.name === name);
     if (idx > -1) this.chunks[idx].done = true;
   }
@@ -881,8 +922,53 @@ class DownloadCore extends EventEmitter {
     this.emitUpdate();
     await this.mergeChunkByFileType("audio", this.audioTempPath!);
     await this.mergeChunkByFileType("video", this.videoTempPath!);
+    // v1.0.8：ffmpeg 之前先校验合并结果（v1.0.7 真机：HEAD 假大小导致 18B 伪 m4s，
+    // ffmpeg 报 moov atom not found 却看不出根因）
+    if (this.audioTempPath && this.audioTotalBytes > 0) {
+      await this.validateMergedMedia(this.audioTempPath, this.audioTotalBytes, "音频");
+    }
+    if (this.outputFileType === "video" && this.videoTempPath && this.videoTotalBytes > 0) {
+      await this.validateMergedMedia(this.videoTempPath, this.videoTotalBytes, "视频");
+    }
     await this.deleteChunkFiles();
     this.chunks = [];
+  }
+
+  /** 校验合并后的临时媒体：大小一致 + 文件头魔数（m4s/mp4=ftyp、flac=fLaC、mp3 跳过）。 */
+  private async validateMergedMedia(filePath: string, expectedSize: number, kind: string): Promise<void> {
+    const st = fs.existsSync(filePath) ? fs.statSync(filePath) : null;
+    if (!st || st.size === 0) {
+      throw new Error(`${kind}合并文件为空: ${filePath}（下载内容无效，请重试）`);
+    }
+    if (Math.abs(st.size - expectedSize) > 1024) {
+      throw new Error(
+        `${kind}合并大小异常: 实际 ${st.size} 字节 / 预期 ${expectedSize} 字节（CDN 内容可能被替换为错误响应）`,
+      );
+    }
+    const head = Buffer.alloc(12);
+    const fd = fs.openSync(filePath, "r");
+    try {
+      fs.readSync(fd, head, 0, 12, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    const codecs = (this.audioCodecs ?? "").toLowerCase();
+    const hexDump = head.toString("hex");
+    if (kind === "音频" && codecs.includes("flac")) {
+      if (head.subarray(0, 4).toString("latin1") !== "fLaC") {
+        throw new Error(`音频数据不是有效的 FLAC（文件头 ${hexDump}），可能收到 CDN 错误响应，请重试`);
+      }
+    } else if (kind === "音频" && codecs.includes("mp3")) {
+      /* mp3 头不固定（ID3/帧同步），跳过魔数校验 */
+    } else {
+      // m4s / mp4 / m4a：第 5-8 字节为 "ftyp"
+      if (head.length >= 8 && head.subarray(4, 8).toString("latin1") !== "ftyp") {
+        throw new Error(
+          `${kind}数据不是有效的 m4s/mp4（文件头 ${hexDump}），可能收到 CDN 错误响应，请重试；` +
+            `持续失败请反馈 app.log`,
+        );
+      }
+    }
   }
 
   private async mergeChunkByFileType(type: MediaDownloadOutputFileType, destPath: string): Promise<void> {
