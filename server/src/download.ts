@@ -705,14 +705,20 @@ class DownloadCore extends EventEmitter {
 
   /**
    * 探测媒体真实总大小（v1.0.8）。
-   * 真机案例（v1.0.7）：B站 CDN 某节点对 HEAD 返回错误的 content-length（18B），
-   * 旧逻辑完全信任它 → 只下载 18 字节 → ffmpeg 报 `moov atom not found`。
-   * 现以 GET `Range: bytes=0-0` 响应的 Content-Range 总长为权威值，HEAD 仅兜底。
+   * 真机实锤（BV153uM6gEhu）：P2P CDN 节点（mcdn.bilivideo.cn:8082）对 HEAD 返回
+   * HTTP 404 + content-length:18（text 错误页），旧逻辑不查状态码直接采信 →
+   * 只下载 18 字节 → ffmpeg 报 `moov atom not found`。
+   * 顺序：① GET Range bytes=0-0 的 Content-Range（权威）② GET 全量 content-length
+   * ③ HEAD（仅 HTTP 200 时采信）。
    */
   private async probeMediaSize(url: string): Promise<{ size: number; contentType?: string; via: string }> {
     const base = { headers: this.getHeaders(), timeoutMs: 10_000, retries: 2, signal: this.abortSignal };
     const pick = (v: string | string[] | undefined): string | undefined =>
       (Array.isArray(v) ? v[0] : v) as string | undefined;
+    const parsePositive = (raw?: string): number => {
+      const n = Number(raw ?? 0);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
 
     // 1) 权威：GET Range bytes=0-0 → Content-Range "bytes 0-0/<total>"
     try {
@@ -723,20 +729,28 @@ class DownloadCore extends EventEmitter {
       stream.destroy();
       const contentType = pick(headers["content-type"]);
       if (statusCode === 206) {
-        const contentRange = pick(headers["content-range"]);
-        const total = contentRange ? Number(contentRange.split("/")[1]) : NaN;
-        if (Number.isFinite(total) && total > 0) return { size: total, contentType, via: "content-range" };
+        const total = parsePositive(pick(headers["content-range"])?.split("/")[1]);
+        if (total > 0) return { size: total, contentType, via: "content-range" };
       }
-      const cl = Number(pick(headers["content-length"]) ?? 0);
-      if (statusCode === 200 && Number.isFinite(cl) && cl > 0) return { size: cl, contentType, via: "content-length" };
+      const cl = parsePositive(pick(headers["content-length"]));
+      if (statusCode === 200 && cl > 0) return { size: cl, contentType, via: "content-length" };
     } catch {
       /* 兜底继续 */
     }
-    // 2) HEAD 兜底（不可信，仅当 Range 探测失败）
+    // 2) GET 全量响应头（只取 content-length 后立即销毁流）
+    try {
+      const { stream, statusCode, headers } = await requestStream(url, { ...base, method: "GET" });
+      stream.destroy();
+      const cl = parsePositive(pick(headers["content-length"]));
+      if (statusCode === 200 && cl > 0) return { size: cl, via: "GET-full" };
+    } catch {
+      /* 兜底继续 */
+    }
+    // 3) HEAD 兜底：仅 HTTP 200 采信（真机案例 HEAD 会 404 + 假 content-length）
     try {
       const response = await requestText(url, { ...base, method: "HEAD" });
-      const cl = Number(pick(response.headers["content-length"]) ?? 0);
-      if (Number.isFinite(cl) && cl > 0) return { size: cl, via: "HEAD" };
+      const cl = parsePositive(pick(response.headers["content-length"]));
+      if (response.statusCode === 200 && cl > 0) return { size: cl, via: "HEAD" };
     } catch {
       /* 全部失败 */
     }
