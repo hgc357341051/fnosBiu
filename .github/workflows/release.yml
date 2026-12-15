@@ -116,6 +116,12 @@ jobs:
           done
 
       # ---------- bundle Node 服务 + 放置双架构运行时 ----------
+      - name: 安装 server 依赖（供 esbuild 解析 ws/tough-cookie 等）
+        run: |
+          set -euo pipefail
+          npm ci --prefix server --no-audit --no-fund
+          test -d server/node_modules/ws && test -d server/node_modules/tough-cookie
+
       - name: bundle Node 服务单文件（esbuild）
         run: |
           set -euo pipefail
