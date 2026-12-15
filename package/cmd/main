@@ -6,7 +6,7 @@ PID_FILE="${TRIM_PKGVAR}/app.pid"
 DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
 GATEWAY_PREFIX="${GATEWAY_PREFIX:-/app/biu}"
 SOCKET_PATH="${TRIM_APPDEST}/app.sock"
-APP_ROOT="${TRIM_APPDEST}/app"
+APP_ROOT="${TRIM_APPDEST}"
 SERVER_JS="${APP_ROOT}/server/biu-server.mjs"
 
 report_failure() {
@@ -62,7 +62,14 @@ ensure_encrypt_key() {
 start() {
   if alive; then return 0; fi
   NODE_BIN="$(resolve_node)" || return 1
-  if [ ! -x "$NODE_BIN" ]; then report_failure "启动失败: $NODE_BIN 不存在或不可执行"; return 1; fi
+  if [ ! -x "$NODE_BIN" ]; then
+    # 兜底：个别解包路径可能丢执行位，补一次；仍失败则报出实际目录内容便于诊断
+    chmod 755 "$NODE_BIN" 2>/dev/null || true
+    if [ ! -x "$NODE_BIN" ]; then
+      report_failure "启动失败: $NODE_BIN 不存在或不可执行。APPDEST 实际内容: $(ls "$APP_ROOT" 2>/dev/null | tr '\n' ' ')"
+      return 1
+    fi
+  fi
   if [ ! -f "$SERVER_JS" ]; then report_failure "启动失败: $SERVER_JS 不存在"; return 1; fi
   if [ -z "$DATA_DIR" ] && [ -z "${wizard_download_dir:-}" ]; then
     report_failure "启动失败: TRIM_DATA_SHARE_PATHS 与 wizard_download_dir 均为空，无可用下载目录"; return 1
@@ -70,7 +77,9 @@ start() {
   ensure_encrypt_key || return 1
   mkdir -p "$(dirname "$PID_FILE")" || return 1
   if [ -L "$SOCKET_PATH" ]; then report_failure "启动失败: app.sock 是符号链接，拒绝写入"; return 1; fi
-  # 关键：不注入 PORT（否则服务监听 TCP 而非网关 Unix Socket）；静态资源由 Node 服务自行从 WWW_DIR 提供。
+  # 关键：安装时 app/ 目录内容直接铺到 TRIM_APPDEST 根（官方 quick-start：app/server.py
+  # 装机后即 ${TRIM_APPDEST}/server.py），故 server/ 与 www/ 都在 APPDEST 根下，不带 app/ 前缀。
+  # 不注入 PORT（否则服务监听 TCP 而非网关 Unix Socket）；静态资源由 Node 服务自行从 WWW_DIR 提供。
   # wizard_download_dir / TRIM_DATA_ACCESSIBLE_PATHS（应用设置 → 可访问文件授权）/ BIU_ENCRYPT_KEY
   # 显式传给服务进程；下载目录边界校验由服务端完成。
   WWW_DIR="${APP_ROOT}/www" \
