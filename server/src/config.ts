@@ -2,11 +2,12 @@
  * 集中读取 fnOS 注入的环境变量，并解析下载目录。
  *
  * 安全要点（ARCHITECTURE.md §3 / §5）：
- * - wizard_download_dir 视为不可信输入：必须落在 /vol* 下、不能含 ..、
+ * - 用户提供的目录视为不可信输入：必须落在 /vol* 下、不能含 ..、
  *   不能是/经过指向授权边界之外的符号链接；授权边界 = data-share 共享目录
  *   ∪ 用户「应用设置 → 可访问文件」授权目录（TRIM_DATA_ACCESSIBLE_PATHS）。
- * - 优先级：wizard_download_dir > TRIM_DATA_ACCESSIBLE_PATHS 首个 >
- *   TRIM_DATA_SHARE_PATHS 首个；用户也可在 Web 设置页随时覆盖（app-settings）。
+ * - 优先级：TRIM_DATA_ACCESSIBLE_PATHS 首个 > TRIM_DATA_SHARE_PATHS 首个；
+ *   用户也可在 Web 设置页随时覆盖（app-settings）。
+ * - v1.0.9 起移除安装向导（wizard_download_dir）：下载目录统一由 Web 设置页管理。
  */
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -274,30 +275,12 @@ export function validateDownloadPath(input: string, allowedRoots: string[]): str
 
 /**
  * 解析下载目录，优先级（均可由用户事后在 Web 设置页覆盖）：
- * 1. wizard_download_dir（安装向导输入；格式非法 fail-loud，
- *    格式合法但尚未授权时 warn 并降级——用户可能安装后还没来得及授权）
- * 2. TRIM_DATA_ACCESSIBLE_PATHS 首个（用户在「应用设置 → 可访问文件」授权的目录）
- * 3. TRIM_DATA_SHARE_PATHS 首个（系统共享目录 biu/music，data-share 保证存在，兜底）
+ * 1. TRIM_DATA_ACCESSIBLE_PATHS 首个（用户在「应用设置 → 可访问文件」授权的目录）
+ * 2. TRIM_DATA_SHARE_PATHS 首个（系统共享目录 biu/music，data-share 保证存在，兜底）
+ * v1.0.9 起移除 wizard_download_dir（安装向导已删）：下载目录统一由 Web 设置页管理。
  */
 function resolveDownloadDir(dataSharePaths: string[], accessiblePaths: string[]): string {
   const authorizedRoots = [...dataSharePaths, ...accessiblePaths];
-  const wizard = env("wizard_download_dir").trim();
-  if (wizard) {
-    // 不可信输入：格式校验失败（非 /vol*、含 ..、符号链接逃逸）直接失败，绝不静默回退。
-    let formatted: string;
-    try {
-      formatted = validateDownloadPath(wizard, []);
-    } catch (err) {
-      throw new Error(`向导下载目录不合法: ${wizard} — ${(err as Error).message}`);
-    }
-    if (authorizedRoots.some((root) => isInside(formatted, root))) {
-      return formatted;
-    }
-    warn(
-      `向导下载目录 ${formatted} 尚未授权，暂时回退到系统目录；` +
-        `请在 应用设置 → 可访问文件 中添加该目录（读写）后重启应用，或在 Web 设置页重新选择`,
-    );
-  }
   if (accessiblePaths.length > 0) {
     const first = accessiblePaths[0];
     try {
@@ -315,7 +298,7 @@ function resolveDownloadDir(dataSharePaths: string[], accessiblePaths: string[])
     }
   }
   throw new Error(
-    "无法确定下载目录：wizard_download_dir 为空，且 TRIM_DATA_ACCESSIBLE_PATHS / TRIM_DATA_SHARE_PATHS 均未注入。",
+    "无法确定下载目录：TRIM_DATA_ACCESSIBLE_PATHS / TRIM_DATA_SHARE_PATHS 均未注入。",
   );
 }
 

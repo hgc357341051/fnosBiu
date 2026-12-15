@@ -31,7 +31,7 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `package/manifest`、`package/config/`、`package/wizard/`、`package/cmd/` | fnOS 应用包元数据、权限、向导、生命周期脚本 |
+| `package/manifest`、`package/config/`、`package/cmd/` | fnOS 应用包元数据、权限、生命周期脚本（v1.0.9 起无向导：下载目录由 Web 设置页管理） |
 | `package/ICON.PNG` / `package/ICON_256.PNG` | 应用图标（64×64 / 256×256） |
 | `package/app/ui/` | 桌面入口配置与图标 |
 | `package/app/www/` | Web 前端产物（CI 从 `web/dist/web` 重铺，不入 git） |

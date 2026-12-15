@@ -30,15 +30,14 @@ node app/server/biu-server.mjs --healthcheck /path/to/app.sock
 | 变量 | 说明 |
 |---|---|
 | `TRIM_PKGVAR` | store / cookies.json / 加密密钥落盘目录（必须可写） |
-| `TRIM_DATA_SHARE_PATHS` | fnOS 授权的 data-share 路径，冒号/分号/换行分隔；首个作为下载目录兜底 |
-| `wizard_download_dir` | 安装向导填写的下载目录；严格校验 `/vol*`、拒绝 `..` 与符号链接逃逸，且必须落在授权目录内 |
+| `TRIM_DATA_SHARE_PATHS` | fnOS 授权的 data-share 路径，冒号/分号/换行分隔；无用户授权目录时作为下载目录兜底 |
 | `WWW_DIR` | 前端静态资源目录（含 `index.html`） |
 | `SOCKET_PATH` | Unix Socket 路径（不监听 TCP） |
 | `GATEWAY_PREFIX` | 网关前缀，默认 `/app/biu`；网关保留或剥离前缀均可识别 |
 | `BIU_ENCRYPT_KEY` | `user-login-info` 的 AES-256-GCM 主密钥，务必注入随机值 |
 | `BIU_FFMPEG_PATH` | ffmpeg 路径（最高优先级）。完整优先级：本变量 > 设置页 `ffmpegPath`（保存实测验证）> 系统 PATH（含 `/usr/local/bin` `/usr/bin` `/bin` `/opt/bin`）> 内置 `app/server/ffmpeg-<arch>`（amd64/arm64，按 `TRIM_SYS_ARCH`）> 旧名 `ffmpeg-linux` |
 
-下载目录优先级：`wizard_download_dir` > `TRIM_DATA_SHARE_PATHS` 首个 > 报错退出（`process.exit(1)`）。
+下载目录优先级（v1.0.9 起无安装向导）：设置页 `downloadPath` > `TRIM_DATA_ACCESSIBLE_PATHS` 首个 > `TRIM_DATA_SHARE_PATHS` 首个 > 报错退出（`process.exit(1)`）。
 
 ## API
 

@@ -10,13 +10,6 @@ fail() {
 [ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
 # 系统应在铺开应用文件时创建该目录；此处 best-effort，不阻断安装。
 mkdir -p "$TRIM_PKGVAR" 2>/dev/null || log "警告: TRIM_PKGVAR 不可创建（系统应已创建，忽略）: $TRIM_PKGVAR"
-if [ -n "${wizard_download_dir:-}" ]; then
-  case "$wizard_download_dir" in
-    /vol*) log "向导下载目录: $wizard_download_dir（请确认已在授权目录设置中授权）" ;;
-    *) log "警告: wizard_download_dir 不是 /vol* 绝对路径，服务端将拒绝写入" ;;
-  esac
-else
-  log "未指定下载目录，使用共享目录（TRIM_DATA_SHARE_PATHS）"
-fi
+# v1.0.9 起无安装向导：下载目录由 Web 设置页管理（授权边界 = 可访问文件 ∪ 共享目录）
 log "安装回调完成"
 exit 0

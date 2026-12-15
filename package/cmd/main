@@ -71,8 +71,8 @@ start() {
     fi
   fi
   if [ ! -f "$SERVER_JS" ]; then report_failure "启动失败: $SERVER_JS 不存在"; return 1; fi
-  if [ -z "$DATA_DIR" ] && [ -z "${wizard_download_dir:-}" ]; then
-    report_failure "启动失败: TRIM_DATA_SHARE_PATHS 与 wizard_download_dir 均为空，无可用下载目录"; return 1
+  if [ -z "$DATA_DIR" ]; then
+    report_failure "启动失败: TRIM_DATA_SHARE_PATHS 为空，无可用下载目录"; return 1
   fi
   ensure_encrypt_key || return 1
   mkdir -p "$(dirname "$PID_FILE")" || return 1
@@ -80,12 +80,13 @@ start() {
   # 关键：安装时 app/ 目录内容直接铺到 TRIM_APPDEST 根（官方 quick-start：app/server.py
   # 装机后即 ${TRIM_APPDEST}/server.py），故 server/ 与 www/ 都在 APPDEST 根下，不带 app/ 前缀。
   # 不注入 PORT（否则服务监听 TCP 而非网关 Unix Socket）；静态资源由 Node 服务自行从 WWW_DIR 提供。
-  # wizard_download_dir / TRIM_DATA_ACCESSIBLE_PATHS（应用设置 → 可访问文件授权）/ BIU_ENCRYPT_KEY
-  # 显式传给服务进程；下载目录边界校验由服务端完成。
+  # TRIM_DATA_ACCESSIBLE_PATHS（应用设置 → 可访问文件授权）与 BIU_ENCRYPT_KEY
+  # 显式传给服务进程；下载目录优先取用户授权目录，边界校验由服务端完成。
+  # v1.0.9 起移除安装向导（wizard_download_dir），下载目录统一由 Web 设置页管理。
   WWW_DIR="${APP_ROOT}/www" \
   TRIM_DATA_SHARE_PATHS="$DATA_DIR" TRIM_DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}" \
   GATEWAY_PREFIX="$GATEWAY_PREFIX" SOCKET_PATH="$SOCKET_PATH" \
-  wizard_download_dir="${wizard_download_dir:-}" BIU_ENCRYPT_KEY="$ENCRYPT_KEY" \
+  BIU_ENCRYPT_KEY="$ENCRYPT_KEY" \
     "$NODE_BIN" "$SERVER_JS" >> "$LOG_FILE" 2>&1 &
   printf '%s\n' "$!" > "$PID_FILE"
   log_line "服务进程已拉起 pid=$(cat "$PID_FILE")，等待 socket 就绪"
