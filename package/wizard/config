@@ -1,1 +1,1 @@
-[{"stepTitle":"下载目录设置","items":[{"type":"text","field":"wizard_download_dir","label":"音乐下载目录","initValue":"","helpText":"填写飞牛存储中的绝对路径，如 /vol1/1000/music/Biu音乐。填写后请在 应用设置 → 授权目录设置 中把该目录授权给本应用，否则无法写入；留空则使用应用共享目录 biu/music。"}]}]
+[{"stepTitle":"下载目录设置","items":[{"type":"text","field":"wizard_download_dir","label":"音乐下载目录","initValue":"","helpText":"推荐留空，默认使用应用共享目录 biu/music。如需保存到自己的目录（如 /vol2/1000/video/music），建议安装后进入 应用设置 → 可访问文件，点「添加」选择该文件夹并授予读写权限，然后重启应用即可生效；也可在此直接填写 /vol* 绝对路径（填写后仍需在 可访问文件 中授权该目录，否则无法写入）。"}]}]

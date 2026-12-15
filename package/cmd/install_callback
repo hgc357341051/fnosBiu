@@ -8,7 +8,8 @@ fail() {
   log "失败: $msg"; printf '%s\n' "$msg" >&2; exit 1
 }
 [ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
-mkdir -p "$TRIM_PKGVAR" || fail "无法创建 TRIM_PKGVAR: $TRIM_PKGVAR"
+# 系统应在铺开应用文件时创建该目录；此处 best-effort，不阻断安装。
+mkdir -p "$TRIM_PKGVAR" 2>/dev/null || log "警告: TRIM_PKGVAR 不可创建（系统应已创建，忽略）: $TRIM_PKGVAR"
 if [ -n "${wizard_download_dir:-}" ]; then
   case "$wizard_download_dir" in
     /vol*) log "向导下载目录: $wizard_download_dir（请确认已在授权目录设置中授权）" ;;

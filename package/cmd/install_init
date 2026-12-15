@@ -1,13 +1,20 @@
 #!/bin/sh
-# install_init：安装文件应用前执行。准备运行时目录，幂等。
+# install_init：安装文件应用前执行。幂等、绝不阻断安装。
+# 官方安装流程：install_init → 应用包文件 → install_callback。
+# TRIM_PKGVAR（/vol{n}/@appdata/{appname}）由系统在铺开应用文件阶段创建并授权，
+# 本阶段该目录尚不存在或脚本用户无权创建均属正常，任何失败都不应中止安装。
 LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
 log() { printf '%s install_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
-fail() {
-  msg="$1"
-  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s install_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$msg" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
-  log "失败: $msg"; printf '%s\n' "$msg" >&2; exit 1
-}
-[ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
-mkdir -p "$TRIM_PKGVAR" || fail "无法创建 TRIM_PKGVAR: $TRIM_PKGVAR"
-log "运行时目录已就绪"
+note() { printf '%s install_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1"; }
+
+if [ -z "${TRIM_PKGVAR:-}" ]; then
+  note "TRIM_PKGVAR 未注入（系统将在铺开应用文件时创建），跳过初始化"
+  exit 0
+fi
+if mkdir -p "$TRIM_PKGVAR" 2>/dev/null; then
+  log "运行时目录已就绪: $TRIM_PKGVAR"
+else
+  # 不阻断：目录由系统负责创建，install_callback / cmd/main 阶段必然已就绪。
+  log "TRIM_PKGVAR 暂不可创建（属正常，由系统稍后创建）: $TRIM_PKGVAR"
+fi
 exit 0

@@ -66,9 +66,11 @@ start() {
   mkdir -p "$(dirname "$PID_FILE")" || return 1
   if [ -L "$SOCKET_PATH" ]; then report_failure "启动失败: app.sock 是符号链接，拒绝写入"; return 1; fi
   # 关键：不注入 PORT（否则服务监听 TCP 而非网关 Unix Socket）；静态资源由 Node 服务自行从 WWW_DIR 提供。
-  # wizard_download_dir / BIU_ENCRYPT_KEY 显式传给服务进程；下载目录边界校验由服务端完成。
+  # wizard_download_dir / TRIM_DATA_ACCESSIBLE_PATHS（应用设置 → 可访问文件授权）/ BIU_ENCRYPT_KEY
+  # 显式传给服务进程；下载目录边界校验由服务端完成。
   WWW_DIR="${APP_ROOT}/www" \
-  TRIM_DATA_SHARE_PATHS="$DATA_DIR" GATEWAY_PREFIX="$GATEWAY_PREFIX" SOCKET_PATH="$SOCKET_PATH" \
+  TRIM_DATA_SHARE_PATHS="$DATA_DIR" TRIM_DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}" \
+  GATEWAY_PREFIX="$GATEWAY_PREFIX" SOCKET_PATH="$SOCKET_PATH" \
   wizard_download_dir="${wizard_download_dir:-}" BIU_ENCRYPT_KEY="$ENCRYPT_KEY" \
     "$NODE_BIN" "$SERVER_JS" >> "$LOG_FILE" 2>&1 &
   printf '%s\n' "$!" > "$PID_FILE"
