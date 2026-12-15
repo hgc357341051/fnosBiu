@@ -220,11 +220,41 @@ async function getVideoPages(bvid: string) {
 
 /* --------------------------------- ffmpeg ---------------------------------- */
 
-let resolvedFfmpeg: string | null = null;
+/**
+ * FFmpeg 解析策略 v2（v1.0.7）：
+ * 1. BIU_FFMPEG_PATH 环境变量
+ * 2. 设置页 appSettings.ffmpegPath（保存时已实测验证）
+ * 3. 系统 PATH + 常见二进制目录（/usr/local/bin、/usr/bin、/bin、/opt/bin）
+ * 4. 随包内置 ffmpeg-${arch}（amd64/arm64，按 TRIM_SYS_ARCH / process.arch）
+ * 5. 旧文件名 ffmpeg-linux / electron 目录（兼容老包）
+ *
+ * 内置二进制来自 wood3n/biu-ffmpeg-build 的 ffmpeg-minimal 构建
+ * （--disable-everything，仅 file 协议 + remux 所需 demuxer/muxer），
+ * 仅用于下载完成后容器封装（-c copy），不承担网络下载与转码。
+ */
+
+interface ResolvedFfmpeg {
+  path: string;
+  source: string;
+}
+
+let resolvedFfmpeg: ResolvedFfmpeg | null = null;
+
+/** 与 package/cmd/main 的 match_arch 对齐：x86/x86_64/amd64 -> amd64，aarch64/arm64 -> arm64 */
+function sysArch(): "amd64" | "arm64" {
+  const raw = `${process.env.TRIM_SYS_ARCH ?? ""} ${process.arch}`.toLowerCase();
+  if (raw.includes("aarch64") || raw.includes("arm64")) return "arm64";
+  return "amd64";
+}
 
 function findInPath(name: string): string | null {
-  const paths = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  for (const dir of paths) {
+  // 服务进程 PATH 可能很精简，额外探测常见二进制目录
+  const extraDirs = ["/usr/local/bin", "/usr/bin", "/bin", "/opt/bin"];
+  const dirs = [...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean), ...extraDirs];
+  const seen = new Set<string>();
+  for (const dir of dirs) {
+    if (seen.has(dir)) continue;
+    seen.add(dir);
     const candidate = path.join(dir, name);
     try {
       if (fs.statSync(candidate).isFile()) return candidate;
@@ -235,34 +265,128 @@ function findInPath(name: string): string | null {
   return null;
 }
 
-/** BIU_FFMPEG_PATH > appSettings.ffmpegPath > 系统 PATH > app/server/ffmpeg-linux */
-function fixFfmpegPath(): string {
+/** 设置页/环境变量变更后调用，使已缓存的 ffmpeg 解析结果失效 */
+export function invalidateFfmpegResolution(): void {
+  resolvedFfmpeg = null;
+}
+
+export function resolveFfmpeg(): ResolvedFfmpeg {
   if (resolvedFfmpeg) return resolvedFfmpeg;
   const cfg = getConfig();
-  const configured = appSettingsStore.get("appSettings.ffmpegPath") as string | undefined;
+  const configured = (appSettingsStore.get("appSettings.ffmpegPath") as string | undefined)?.trim();
   const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-  const bundled = path.join(moduleDir, "ffmpeg-linux");
-  const legacyBundled = path.join(moduleDir, "..", "electron", "ffmpeg", "ffmpeg-linux");
-  const candidates = [cfg.ffmpegPath, configured, findInPath("ffmpeg"), bundled, legacyBundled].filter(
-    Boolean,
-  ) as string[];
+  const arch = sysArch();
+  const candidates: ResolvedFfmpeg[] = [
+    { path: cfg.ffmpegPath ?? "", source: "BIU_FFMPEG_PATH 环境变量" },
+    { path: configured ?? "", source: "设置页 FFmpeg 路径" },
+    { path: findInPath("ffmpeg") ?? "", source: "系统 PATH" },
+    { path: path.join(moduleDir, `ffmpeg-${arch}`), source: `应用内置 (${arch})` },
+    { path: path.join(moduleDir, "ffmpeg-linux"), source: "应用内置 (legacy)" },
+    { path: path.join(moduleDir, "..", "electron", "ffmpeg", "ffmpeg-linux"), source: "应用内置 (electron legacy)" },
+  ].filter((c) => c.path && fs.existsSync(c.path));
 
   for (const candidate of candidates) {
-    if (!fs.existsSync(candidate)) continue;
-    if ((candidate === bundled || candidate === legacyBundled) && process.platform !== "win32") {
+    if (candidate.source.startsWith("应用内置") && process.platform !== "win32") {
       try {
-        fs.chmodSync(candidate, 0o755);
+        fs.chmodSync(candidate.path, 0o755);
       } catch (err) {
-        console.error(`[download] chmod ffmpeg 失败: ${candidate}`, err);
+        console.error(`[download] chmod ffmpeg 失败: ${candidate.path}`, err);
       }
     }
     resolvedFfmpeg = candidate;
     return candidate;
   }
   throw new Error(
-    "未找到 ffmpeg：请设置环境变量 BIU_FFMPEG_PATH，或在系统 PATH 提供 ffmpeg，" +
-      `或随包提供 ${bundled}`,
+    "未找到 ffmpeg：可按顺序尝试 ① 设置页填写 FFmpeg 绝对路径并保存（会实测验证）；" +
+      "② 在系统 PATH 安装 ffmpeg；③ 重新安装应用以恢复内置 ffmpeg（当前架构 " +
+      `${arch}，内置仅含 amd64）`,
   );
+}
+
+export interface FfmpegProbeResult {
+  ok: boolean;
+  /** 实际使用的二进制路径 */
+  path?: string;
+  /** 解析来源（环境变量/设置页/系统 PATH/内置） */
+  source?: string;
+  /** ffmpeg 版本（ffmpeg version 后第一个词） */
+  version?: string;
+  error?: string;
+}
+
+/** 实测验证 ffmpeg 可执行（spawn `ffmpeg -version`，8s 超时）。ffmpeg 的 banner 输出在 stderr。 */
+export async function probeFfmpeg(binaryPath?: string): Promise<FfmpegProbeResult> {
+  let target: ResolvedFfmpeg;
+  try {
+    target = binaryPath
+      ? { path: binaryPath, source: "指定路径" }
+      : resolveFfmpeg();
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+  return new Promise<FfmpegProbeResult>((resolve) => {
+    const child = spawn(target.path, ["-version"], { stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    let settled = false;
+    const finish = (result: FfmpegProbeResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ ok: false, path: target.path, error: "ffmpeg -version 超时（8s）" });
+    }, 8_000);
+    timer.unref?.();
+    const onData = (chunk: Buffer) => {
+      output += chunk.toString();
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("error", (err) => {
+      finish({ ok: false, path: target.path, error: `无法执行: ${err.message}` });
+    });
+    child.on("close", (code) => {
+      const version = output.match(/ffmpeg version (\S+)/)?.[1];
+      if (code === 0 && version) {
+        finish({ ok: true, path: target.path, source: target.source, version });
+      } else {
+        finish({
+          ok: false,
+          path: target.path,
+          error: `退出码 ${code ?? "异常"}${version ? `（版本 ${version} 可执行但异常退出）` : ""}`,
+        });
+      }
+    });
+  });
+}
+
+/**
+ * 从 ffmpeg stderr 提取真实错误行：过滤 banner（version / built with /
+ * configuration: / 库版本行）。v1.0.6 及之前 banner 淹没真实错误、
+ * 前端只显示第一行，导致退出码 8 时看不到 "Error opening output file"。
+ */
+function extractFfmpegError(stderr: string, maxLines = 5): string {
+  const noise = /^(ffmpeg version\b|built with\b|configuration:|\s*lib\w+\s+\d|\s+avutil\s|\s*$)/i;
+  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const real = lines.filter((l) => !noise.test(l));
+  return (real.length > 0 ? real : lines).slice(-maxLines).join(" | ");
+}
+
+/** 输出目录可写性写探针：mkdir -p 成功 ≠ 可写（已存在目录可能属主不是应用账号）。 */
+function assertDirWritable(dir: string): void {
+  const probe = path.join(dir, `.biu-write-test-${process.pid}`);
+  try {
+    fs.writeFileSync(probe, "");
+    fs.unlinkSync(probe);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? "";
+    throw new Error(
+      `下载目录不可写${code ? ` (${code})` : ""}: ${dir} — 请在「应用设置 → 可访问文件」中` +
+        `把该目录以读写权限授权给本应用，或在应用设置页改用应用共享目录`,
+    );
+  }
 }
 
 function getAvailableOutputPath(outputPath: string): string {
@@ -291,8 +415,9 @@ async function convert({
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
 }): Promise<string> {
-  const binary = fixFfmpegPath();
+  const binary = resolveFfmpeg().path;
   const finalOutputPath = getAvailableOutputPath(outputPath);
+  assertDirWritable(path.dirname(finalOutputPath));
   if (signal?.aborted) throw new Error("Aborted");
   if (outputFileType === "video" && !videoTempPath) throw new Error("视频转换缺少视频临时文件");
   if (outputFileType === "audio" && !audioTempPath) throw new Error("音频转换缺少音频临时文件");
@@ -357,7 +482,11 @@ async function convert({
       settled = true;
       signal?.removeEventListener("abort", abort);
       if (code === 0) resolve(finalOutputPath);
-      else reject(new Error(`ffmpeg 退出码 ${code}: ${stderr.slice(-800)}`));
+      else {
+        // 完整 stderr 进服务日志（app.log），任务错误只带真实错误行（过滤 banner）
+        console.error(`[download] ffmpeg 失败 binary=${binary} code=${code}\n${stderr}`);
+        reject(new Error(`ffmpeg 退出码 ${code}: ${extractFfmpegError(stderr)}`));
+      }
     });
   });
 }

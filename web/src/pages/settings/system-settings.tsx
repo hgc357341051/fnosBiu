@@ -22,8 +22,66 @@ import {
   RiSunLine,
 } from "@remixicon/react";
 
+import { API_BASE } from "../../common/gateway-base";
+
 import ColorSettings from "./color-settings";
 import ImportExport from "./export-import";
+
+/** FFmpeg 生效状态：显示服务端实际解析到的二进制路径/版本/来源（v1.0.7） */
+const FfmpegStatus = () => {
+  const [status, setStatus] = React.useState<{
+    ok: boolean;
+    path?: string;
+    source?: string;
+    version?: string;
+    error?: string;
+  } | null>(null);
+  const [checking, setChecking] = React.useState(false);
+
+  const refresh = React.useCallback(async () => {
+    setChecking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/system/ffmpeg`);
+      setStatus(await res.json());
+    } catch {
+      setStatus({ ok: false, error: "无法连接服务端" });
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  return (
+    <div className="flex w-full items-center justify-between">
+      <div className="mr-6 space-y-1">
+        <div className="text-sm">
+          {checking && <span className="text-zinc-500">检测中…</span>}
+          {!checking && status?.ok && (
+            <span className="text-green-600">
+              ✓ 已就绪 {status.version ? `v${status.version}` : ""}
+            </span>
+          )}
+          {!checking && status && !status.ok && <span className="text-red-500">✗ {status.error}</span>}
+        </div>
+        {status?.ok && (
+          <div className="text-xs text-zinc-500">
+            来源：{status.source} · 路径：{status.path}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        className="shrink-0 rounded-small border border-zinc-300 px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100"
+        onClick={() => void refresh()}
+      >
+        重新检测
+      </button>
+    </div>
+  );
+};
 
 type SystemSettingsTabProps = {
   appVersion: string;
@@ -296,21 +354,26 @@ export const SystemSettingsTab = ({
         </div>
       </div>
 
-      {/* FFmpeg 路径配置：headless 版由服务端内置，通常无需填写 */}
-      <div className="flex w-full items-center justify-between">
-        <div className="mr-6 space-y-1">
-          <div className="text-medium font-medium">FFmpeg 路径</div>
-          <div className="text-sm text-zinc-500">通常留空即可（使用服务端内置 FFmpeg）；仅在需覆盖时填写绝对路径</div>
+      {/* FFmpeg 路径配置：优先系统/内置，仅在需覆盖时填写绝对路径；保存时服务端实测验证 */}
+      <div className="w-full space-y-3">
+        <div className="flex w-full items-center justify-between">
+          <div className="mr-6 space-y-1">
+            <div className="text-medium font-medium">FFmpeg 路径</div>
+            <div className="text-sm text-zinc-500">
+              通常留空即可（优先系统 ffmpeg，其次应用内置）；仅在需覆盖时填写绝对路径，保存时会实测验证
+            </div>
+          </div>
+          <div className="w-[360px]">
+            <Controller
+              control={control}
+              name="ffmpegPath"
+              render={({ field }) => (
+                <Input placeholder="留空自动选择（系统 ffmpeg → 内置）" value={field.value} onValueChange={field.onChange} />
+              )}
+            />
+          </div>
         </div>
-        <div className="w-[360px]">
-          <Controller
-            control={control}
-            name="ffmpegPath"
-            render={({ field }) => (
-              <Input placeholder="留空使用内置 FFmpeg" value={field.value} onValueChange={field.onChange} />
-            )}
-          />
-        </div>
+        <FfmpegStatus />
       </div>
       <Divider />
       <h2>搜索</h2>

@@ -36,7 +36,7 @@ node app/server/biu-server.mjs --healthcheck /path/to/app.sock
 | `SOCKET_PATH` | Unix Socket 路径（不监听 TCP） |
 | `GATEWAY_PREFIX` | 网关前缀，默认 `/app/biu`；网关保留或剥离前缀均可识别 |
 | `BIU_ENCRYPT_KEY` | `user-login-info` 的 AES-256-GCM 主密钥，务必注入随机值 |
-| `BIU_FFMPEG_PATH` | ffmpeg 路径；优先级：本变量 > `appSettings.ffmpegPath` > 系统 PATH > `app/server/ffmpeg-linux` |
+| `BIU_FFMPEG_PATH` | ffmpeg 路径（最高优先级）。完整优先级：本变量 > 设置页 `ffmpegPath`（保存实测验证）> 系统 PATH（含 `/usr/local/bin` `/usr/bin` `/bin` `/opt/bin`）> 内置 `app/server/ffmpeg-<arch>`（amd64/arm64，按 `TRIM_SYS_ARCH`）> 旧名 `ffmpeg-linux` |
 
 下载目录优先级：`wizard_download_dir` > `TRIM_DATA_SHARE_PATHS` 首个 > 报错退出（`process.exit(1)`）。
 
@@ -55,7 +55,8 @@ node app/server/biu-server.mjs --healthcheck /path/to/app.sock
 | POST | `/api/downloads/:id/:action` | `pause`/`resume`/`cancel`/`retry` |
 | DELETE | `/api/downloads` | 清空任务 |
 | GET | `/api/lyrics/netease/search?q=`、`/api/lyrics/netease?id=`、`/api/lyrics/lrclib?...` | 第三方歌词 |
-| PATCH | `/api/settings` | 校验后写 `appSettings.downloadPath` |
+| PATCH | `/api/settings` | 校验后写 `appSettings`（downloadPath 边界校验；ffmpegPath 保存前实测 `ffmpeg -version`） |
+| GET | `/api/system/ffmpeg` | 当前生效的 ffmpeg：`{ok, path, source, version}` 或 `{ok:false, error}` |
 | POST | `/api/bili/proxy` | 通用 B站代理 `{method,url,params,data,useWbi,useCSRF,useFormData}`，仅允许 B站 https 域，返回上游原始响应 |
 | WS | `/ws` | 下载进度 `{type:"download", data:[...], syncType:"full"\|"update"}` |
 

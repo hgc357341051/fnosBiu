@@ -14,7 +14,7 @@ import path from "node:path";
 import { getConfig, type AppConfig, type HandlerResult, type RouteContext } from "./config";
 import { handleBiliProxy } from "./bili-proxy";
 import { flushCookieJar, injectAuthCookie, handleCookieRoute, stopCookieTimers } from "./cookie";
-import { getDownloadQueue, handleDownloadRoute } from "./download";
+import { getDownloadQueue, handleDownloadRoute, probeFfmpeg } from "./download";
 import { handleLyricsRoute } from "./lyrics";
 import { handleSettingsRoute } from "./settings";
 import { handleStoreRoute } from "./store";
@@ -225,6 +225,11 @@ async function bootstrap(): Promise<void> {
   setupWebSocket(server, cfg.gatewayPrefix);
   getDownloadQueue(); // 恢复断点续传任务并广播 full
   void injectAuthCookie();
+  // FFmpeg 启动自检：仅日志，不阻断启动（下载时才真正依赖 ffmpeg）
+  void probeFfmpeg().then((r) => {
+    if (r.ok) console.log(`[main] ffmpeg 就绪: version=${r.version} path=${r.path} source=${r.source}`);
+    else console.warn(`[main] ffmpeg 自检失败: ${r.error}${r.path ? ` (path=${r.path})` : ""}`);
+  });
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
@@ -295,6 +300,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, cfg: App
   }
   if (pathname === "/api/version" && method === "GET") {
     sendJson(res, 200, { version: VERSION });
+    return;
+  }
+  // FFmpeg 生效状态：设置页展示当前实际使用的路径/版本/来源（v1.0.7）
+  if (pathname === "/api/system/ffmpeg" && method === "GET") {
+    sendJson(res, 200, await probeFfmpeg());
     return;
   }
 

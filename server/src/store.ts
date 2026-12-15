@@ -247,7 +247,7 @@ export function getStoreByName(name: string) {
 }
 
 /** GET/PUT/DELETE /api/store/:name */
-export function handleStoreRoute(ctx: RouteContext): HandlerResult | null {
+export async function handleStoreRoute(ctx: RouteContext): Promise<HandlerResult | null> {
   const match = ctx.pathname.match(/^\/api\/store\/([^/]+)$/);
   if (!match) return null;
   const name = decodeURIComponent(match[1]);
@@ -261,15 +261,36 @@ export function handleStoreRoute(ctx: RouteContext): HandlerResult | null {
     if (ctx.body === null || ctx.body === undefined) {
       return { status: 400, body: { error: "store 值不能为空" } };
     }
-    // 前端设置页通过 setStore('app-settings') 写 downloadPath：与 PATCH /api/settings 同等校验
+    // 前端设置页通过 setStore('app-settings') 写下载目录与 FFmpeg 路径：
+    // 与 PATCH /api/settings 同等校验（v1.0.7 起 ffmpegPath 也实测验证）。
     if (name === StoreNameMap.AppSettings) {
-      const incomingPath = ctx.body?.appSettings?.downloadPath;
-      if (incomingPath !== undefined && incomingPath !== "") {
-        try {
-          ctx.body.appSettings.downloadPath = validateSettingsDownloadPath(String(incomingPath));
-        } catch (err) {
-          console.error("[store] app-settings.downloadPath 校验失败:", err);
-          return { status: 400, body: { error: (err as Error).message } };
+      const incomingSettings = ctx.body?.appSettings;
+      if (incomingSettings && typeof incomingSettings === "object") {
+        const incomingPath = incomingSettings.downloadPath;
+        if (incomingPath !== undefined && incomingPath !== "") {
+          try {
+            incomingSettings.downloadPath = validateSettingsDownloadPath(String(incomingPath));
+          } catch (err) {
+            console.error("[store] app-settings.downloadPath 校验失败:", err);
+            return { status: 400, body: { error: (err as Error).message } };
+          }
+        }
+        const incomingFfmpeg = incomingSettings.ffmpegPath;
+        if (incomingFfmpeg !== undefined) {
+          const raw = String(incomingFfmpeg).trim();
+          if (raw) {
+            const { probeFfmpeg } = await import("./download");
+            const probe = await probeFfmpeg(raw);
+            if (!probe.ok) {
+              console.error("[store] app-settings.ffmpegPath 校验失败:", raw, probe.error);
+              return { status: 400, body: { error: `FFmpeg 路径不可用: ${probe.error}` } };
+            }
+          }
+          if (raw !== String(store.get("appSettings.ffmpegPath") ?? "").trim()) {
+            const { invalidateFfmpegResolution } = await import("./download");
+            invalidateFfmpegResolution();
+          }
+          incomingSettings.ffmpegPath = raw;
         }
       }
     }
