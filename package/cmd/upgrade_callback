@@ -1,0 +1,13 @@
+#!/bin/sh
+# upgrade_callback：升级后执行。不做破坏性迁移，仅记录完成，幂等。
+LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
+log() { printf '%s upgrade_callback: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+fail() {
+  msg="$1"
+  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s upgrade_callback: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$msg" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+  log "失败: $msg"; printf '%s\n' "$msg" >&2; exit 1
+}
+[ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
+mkdir -p "$TRIM_PKGVAR" || fail "无法创建 TRIM_PKGVAR: $TRIM_PKGVAR"
+log "升级回调完成（旧版本 ${TRIM_OLD_APPVER:-未知} → 当前 ${TRIM_APPVER:-未知}）"
+exit 0

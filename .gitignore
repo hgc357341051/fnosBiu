@@ -1,0 +1,17 @@
+# 签名私钥（本地签发材料，绝不入库）
+.signing/
+
+# 依赖
+node_modules/
+web/node_modules/
+
+# 构建 / 打包产物（CI 现场生成，不提交）
+dist/
+web/dist/
+package/app/www/
+package/app/server/runtime/
+package/app/server/biu-server.mjs
+
+# 日志与临时
+*.log
+.DS_Store

@@ -1,0 +1,6 @@
+#!/bin/sh
+# uninstall_callback：卸载清理后执行。不删除用户数据与共享目录，仅记录，幂等。
+LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
+log() { printf '%s uninstall_callback: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+[ -n "${TRIM_PKGVAR:-}" ] && log "卸载回调完成（未删除用户下载目录；如需清理请手动删除）"
+exit 0

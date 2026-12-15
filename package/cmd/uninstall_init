@@ -1,0 +1,6 @@
+#!/bin/sh
+# uninstall_init：卸载前执行。仅记录，不删除用户数据与下载目录，幂等。
+LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
+log() { printf '%s uninstall_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+[ -n "${TRIM_PKGVAR:-}" ] && log "卸载前准备（用户数据与下载目录将被保留）"
+exit 0

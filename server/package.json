@@ -1,0 +1,25 @@
+{
+  "name": "biu-headless-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless Node service for Biu music on fnOS (HTTP + WS over Unix Socket)",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "es-toolkit": "^1.39.10",
+    "p-queue": "^9.0.1",
+    "tough-cookie": "^5.1.2",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.10",
+    "typescript": "^5.9.2"
+  },
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=../app/server/biu-server.mjs",
+    "check": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=/tmp/biu-check.mjs"
+  }
+}

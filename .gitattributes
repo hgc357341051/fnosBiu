@@ -1,0 +1,15 @@
+# 统一 LF 行尾（本包目标为 Linux/fnOS，CRLF 会导致 cmd/* 脚本无法执行）
+* text=auto eol=lf
+
+# 二进制文件不做行尾转换
+*.png binary
+*.webp binary
+*.fpk binary
+*.exe binary
+ffmpeg-linux binary
+package/app/server/ffmpeg-linux binary
+
+# 确保关键文件 LF
+package/cmd/* eol=lf
+*.sh eol=lf
+manifest eol=lf

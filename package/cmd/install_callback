@@ -1,0 +1,21 @@
+#!/bin/sh
+# install_callback：安装文件应用后执行。仅记录完成状态，不改动用户数据，幂等。
+LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
+log() { printf '%s install_callback: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+fail() {
+  msg="$1"
+  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s install_callback: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$msg" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+  log "失败: $msg"; printf '%s\n' "$msg" >&2; exit 1
+}
+[ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
+mkdir -p "$TRIM_PKGVAR" || fail "无法创建 TRIM_PKGVAR: $TRIM_PKGVAR"
+if [ -n "${wizard_download_dir:-}" ]; then
+  case "$wizard_download_dir" in
+    /vol*) log "向导下载目录: $wizard_download_dir（请确认已在授权目录设置中授权）" ;;
+    *) log "警告: wizard_download_dir 不是 /vol* 绝对路径，服务端将拒绝写入" ;;
+  esac
+else
+  log "未指定下载目录，使用共享目录（TRIM_DATA_SHARE_PATHS）"
+fi
+log "安装回调完成"
+exit 0

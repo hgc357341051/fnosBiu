@@ -1,0 +1,20 @@
+#!/bin/sh
+# config_callback：配置变更应用后执行。校验下载目录输入并记录，幂等。
+LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
+log() { printf '%s config_callback: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+fail() {
+  msg="$1"
+  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s config_callback: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$msg" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+  log "失败: $msg"; printf '%s\n' "$msg" >&2; exit 1
+}
+[ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
+if [ -n "${wizard_download_dir:-}" ]; then
+  case "$wizard_download_dir" in
+    /vol*) log "下载目录已更新: $wizard_download_dir（边界与符号链接校验由服务端执行）" ;;
+    *) log "警告: wizard_download_dir 非 /vol* 绝对路径: $wizard_download_dir" ;;
+  esac
+else
+  log "下载目录留空，将使用应用共享目录"
+fi
+log "配置回调完成"
+exit 0

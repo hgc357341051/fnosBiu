@@ -1,0 +1,219 @@
+name: Release fnOS 应用包（Biu音乐 · headless Node 服务）
+
+# 布局契约：package/ 是干净的 fnpack 包目录，仓库根仅为源码仓库（绝不作为打包目录，
+# 否则 web/node_modules、server 源码会进包）。fnpack 用 `-d package` 打包：
+# 外层 manifest / cmd / config / wizard / ICON，内层 app.tgz 来自 package/app/（server、www、ui）。
+# 产物 biu-all-${VERSION}.fpk。
+
+on:
+  push:
+    tags: ['v*']            # 如 v1.0.0
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（如 v1.0.0）；留空则用触发时的 ref'
+        required: false
+        type: string
+
+permissions:
+  contents: write            # 创建 Release + 上传 asset 必需
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  FNPACK_URL: https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64
+  # 官方未发布校验和；此值由 aitishici 从官方直链实测锁定。首次使用前请自行
+  # curl + sha256sum 复核，官方若更新文件需同步更新本值。
+  FNPACK_SHA256: f1c8579c161b4dea79cbe193343a32a52b238a77312c73ade7672880408a0269
+  NODE_VERSION: '22.17.1'    # biu engines.node 精确版本 + engine-strict=true，不可换成其他小版本
+  PNPM_VERSION: '10.24.0'
+  ESBUILD_VERSION: '0.25.10'
+
+jobs:
+  build:
+    name: 构建 headless Node 服务包
+    runs-on: ubuntu-latest
+    steps:
+      # ---------- checkout 与工具链 ----------
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js 22.17.1（engine-strict 精确版本）
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 安装 pnpm 10.24.0
+        run: npm install -g "pnpm@${PNPM_VERSION}"
+
+      # ---------- 下载 fnpack（官方直链 + SHA256 校验） ----------
+      - name: 下载 fnpack 1.3.4
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/fnpack" "$FNPACK_URL"
+          echo "$FNPACK_SHA256  $RUNNER_TEMP/fnpack" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/fnpack"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          # GITHUB_PATH 仅对后续 step 生效；用绝对路径自检避免裸 fnpack exit 127。
+          "$RUNNER_TEMP/fnpack" --help >/dev/null
+
+      # ---------- VERSION 推导 + manifest 写回（必须在前端 build 前） ----------
+      - name: 推导版本并改写 manifest
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "非法 tag: $RELEASE_TAG（请用 vX.Y.Z 形式，如 v1.0.0）" >&2; exit 1 ;;
+          esac
+          VERSION="${RELEASE_TAG#v}"
+          case "$VERSION" in
+            ''|*[!0-9A-Za-z._-]*) echo "非法版本号: $VERSION" >&2; exit 1 ;;
+          esac
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "构建: tag=$RELEASE_TAG version=$VERSION"
+          python3 scripts/ci_prepare_manifest.py --version "$VERSION"
+
+      # ---------- 前端依赖与构建 ----------
+      - name: 安装前端依赖（跳过 Electron 二进制下载）
+        working-directory: web
+        env:
+          # postinstall 的 electron/install.js 会下载 ~100MB Electron，headless 不需要。
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          set -euo pipefail
+          # engine-strict=true + engines.node=22.17.1，版本不符 pnpm 直接失败（期望行为）。
+          pnpm install --frozen-lockfile
+
+      - name: 安装 esbuild（供 bundle_server.mjs 从 web 解析）
+        working-directory: web
+        run: |
+          set -euo pipefail
+          pnpm add -D "esbuild@${ESBUILD_VERSION}"
+
+      - name: 前端构建（rsbuild → web/dist/web）
+        working-directory: web
+        run: |
+          set -euo pipefail
+          pnpm build
+          test -f dist/web/index.html
+
+      # ---------- 重铺静态资源到包目录（package/app/www） ----------
+      - name: 重铺 www 静态资源
+        run: |
+          set -euo pipefail
+          # 先清空：仓库提交着上一版带 hash 的资产，直接叠加会混入新旧资产。
+          rm -rf package/app/www
+          mkdir -p package/app/www
+          cp -R web/dist/web/. package/app/www/
+          test -f package/app/www/index.html
+          # 守卫：index.html 引用的静态资源必须真实存在。
+          # rsbuild assetPrefix=./ 产物为 ./static/js|css/xxx（也可能配置成 assets/xxx），两种都匹配。
+          for asset in $(grep -oE '(\./)?(static/(js|css)|assets)/[A-Za-z0-9._-]+' package/app/www/index.html | sed 's#^\./##' | sort -u); do
+            test -f "package/app/www/$asset" || { echo "缺失引用资产: $asset" >&2; exit 1; }
+          done
+
+      # ---------- bundle Node 服务 + 放置双架构运行时 ----------
+      - name: bundle Node 服务单文件（esbuild）
+        run: |
+          set -euo pipefail
+          node scripts/bundle_server.mjs
+          test -s package/app/server/biu-server.mjs
+
+      - name: 放置 Node 运行时（amd64 + arm64，双架构随包）
+        run: |
+          set -euo pipefail
+          # Node 22.17.1 官方二进制分发（nodejs.org 标准命名）：
+          #   https://nodejs.org/dist/v22.17.1/node-v22.17.1-linux-x64.tar.xz
+          #   https://nodejs.org/dist/v22.17.1/node-v22.17.1-linux-arm64.tar.xz
+          # 首次 CI 前建议实测锁定 SHA256（参照 fnpack 校验），官方若更新需同步。
+          mkdir -p package/app/server/runtime/node-amd64 package/app/server/runtime/node-arm64
+          curl -fsSL --retry 3 "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+            | tar -xJ -C package/app/server/runtime/node-amd64 --strip-components=1 --wildcards '*/bin/node'
+          curl -fsSL --retry 3 "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz" \
+            | tar -xJ -C package/app/server/runtime/node-arm64 --strip-components=1 --wildcards '*/bin/node'
+          chmod 755 package/app/server/runtime/node-amd64/bin/node \
+                   package/app/server/runtime/node-arm64/bin/node \
+                   package/app/server/biu-server.mjs \
+                   package/cmd/*
+          file package/app/server/runtime/node-*/bin/node
+
+      # ---------- 还原签名材料（fail-loud，绝不回退 --nosign） ----------
+      - name: 还原签名密钥与证书
+        env:
+          FNPACK_KEY_B64: ${{ secrets.FNPACK_KEY_B64 }}
+          FNPACK_CERT_B64: ${{ secrets.FNPACK_CERT_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FNPACK_KEY_B64:-}" ] || [ -z "${FNPACK_CERT_B64:-}" ]; then
+            echo "缺少签名 Secrets：请配置 FNPACK_KEY_B64 / FNPACK_CERT_B64（内容为 developer.key / developer.crt 的 base64）" >&2
+            echo "生成方式：base64 -w0 developer.key developer.crt；本地私钥只保 .signing/，绝不入库" >&2
+            exit 1
+          fi
+          echo "$FNPACK_KEY_B64"  | base64 -d > "$RUNNER_TEMP/developer.key"
+          echo "$FNPACK_CERT_B64" | base64 -d > "$RUNNER_TEMP/developer.crt"
+          for f in "$RUNNER_TEMP/developer.key" "$RUNNER_TEMP/developer.crt"; do
+            test -s "$f" || { echo "签名文件为空: $f（base64 解码失败？）" >&2; exit 1; }
+          done
+          grep -q "BEGIN" "$RUNNER_TEMP/developer.key" || { echo "developer.key 非 PEM" >&2; exit 1; }
+          grep -q "BEGIN CERTIFICATE" "$RUNNER_TEMP/developer.crt" || { echo "developer.crt 非 PEM 证书" >&2; exit 1; }
+          openssl x509 -in "$RUNNER_TEMP/developer.crt" -noout -subject
+
+      # ---------- fnpack 官方签名打包（一次成型，禁事后改归档） ----------
+      - name: fnpack 签名打包（-d package 干净包目录）
+        run: |
+          set -euo pipefail
+          rm -f biu.fpk
+          # -d package 以干净包目录打包：package/ 下 manifest + cmd/config/wizard/ICON + app/。
+          # 必须以 package 为打包目录，否则 web/node_modules 与 server 源码会打进 fpk。
+          fnpack build --key "$RUNNER_TEMP/developer.key" --cert "$RUNNER_TEMP/developer.crt" -d package
+          test -s biu.fpk
+          mkdir -p dist
+          mv biu.fpk "dist/biu-all-${VERSION}.fpk"
+
+      # ---------- 产物校验（签名三件套 + 静态资源 + Node 服务 + 双架构运行时） ----------
+      - name: 校验产物
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_verify_fpk.py \
+            "dist/biu-all-${VERSION}.fpk" \
+            --version "$VERSION" \
+            --require-signature
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpk-all
+          path: dist/biu-all-*.fpk
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: 关联产物到 Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
+        with:
+          pattern: fpk-all
+          path: dist
+          merge-multiple: true
+
+      - name: 确保 Release 存在并上传 .fpk
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}   # 本 job 无 checkout，非 git 仓库，必须显式指定 repo
+        run: |
+          set -euo pipefail
+          echo "Release tag: $RELEASE_TAG"
+          ls -l dist/*.fpk
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --generate-notes \
+              dist/biu-all-*.fpk
+          else
+            gh release upload "$RELEASE_TAG" dist/biu-all-*.fpk --clobber
+          fi
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'

@@ -1,0 +1,19 @@
+#!/bin/sh
+# upgrade_init：升级前执行。备份持久配置（TRIM_PKGVAR 下的 json/key），幂等。
+LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
+log() { printf '%s upgrade_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+fail() {
+  msg="$1"
+  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s upgrade_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$msg" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+  log "失败: $msg"; printf '%s\n' "$msg" >&2; exit 1
+}
+[ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
+[ -d "$TRIM_PKGVAR" ] || { log "TRIM_PKGVAR 不存在，无需备份"; exit 0; }
+bak="${TRIM_PKGVAR}/upgrade-backup"
+mkdir -p "$bak" || fail "无法创建备份目录: $bak"
+for f in "$TRIM_PKGVAR"/*.json "$TRIM_PKGVAR"/encrypt.key; do
+  [ -f "$f" ] || continue
+  cp -p -- "$f" "$bak/" 2>/dev/null || log "警告: 备份失败 $f"
+done
+log "升级前配置备份完成: $bak"
+exit 0

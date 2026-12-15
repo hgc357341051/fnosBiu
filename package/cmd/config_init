@@ -1,0 +1,12 @@
+#!/bin/sh
+# config_init：配置变更应用前执行。仅记录，幂等。
+LOG_FILE="${TRIM_PKGVAR:-/tmp}/app.log"
+log() { printf '%s config_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+fail() {
+  msg="$1"
+  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s config_init: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$msg" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+  log "失败: $msg"; printf '%s\n' "$msg" >&2; exit 1
+}
+[ -n "${TRIM_PKGVAR:-}" ] || fail "TRIM_PKGVAR 未设置"
+log "配置变更开始"
+exit 0

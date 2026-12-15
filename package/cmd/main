@@ -1,0 +1,99 @@
+#!/bin/sh
+# Biu音乐 fnOS 生命周期：start / stop / status
+# 基于 workflow-spec.md §4.2 模板。退出码：0=运行中/成功，3=未运行，1=失败。
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+GATEWAY_PREFIX="${GATEWAY_PREFIX:-/app/biu}"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+APP_ROOT="${TRIM_APPDEST}/app"
+SERVER_JS="${APP_ROOT}/server/biu-server.mjs"
+
+report_failure() {
+  ts="$(date '+%Y-%m-%dT%H:%M:%S%z')"
+  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s cmd/main: %s\n' "$ts" "$1" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+  printf '%s cmd/main: %s\n' "$ts" "$1" >> "$LOG_FILE" 2>/dev/null || true
+  printf '%s\n' "$1" >&2
+}
+
+# 按官方变量 TRIM_SYS_ARCH 优先、uname -m 兜底选择随包 Node 运行时。
+# 取值枚举未公开；aitishici 实测 x86_64 内核真机注入值为 x86，故纳入 x86。未知架构大声失败，绝不静默回落。
+match_arch() {
+  v="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "$v" in x86|x86_64|amd64) printf '%s\n' amd64 ;; aarch64|arm64) printf '%s\n' arm64 ;; esac
+}
+resolve_node() {
+  raw_env="${TRIM_SYS_ARCH:-}"; kind="$(match_arch "$raw_env")"
+  if [ -z "$kind" ]; then
+    raw_kernel="$(uname -m)"; kind="$(match_arch "$raw_kernel")"
+    if [ -z "$kind" ]; then
+      report_failure "启动失败: 无法识别 CPU 架构（TRIM_SYS_ARCH=${raw_env:-空} / uname=${raw_kernel:-空}）"
+      return 1
+    fi
+  fi
+  printf '%s\n' "${APP_ROOT}/server/runtime/node-${kind}/bin/node"
+}
+
+alive() { [ -f "$PID_FILE" ] && [ -n "$(cat "$PID_FILE" 2>/dev/null)" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null; }
+remove_socket() {
+  if [ -L "$SOCKET_PATH" ]; then report_failure "停止失败: app.sock 是符号链接，拒绝删除"; return 1; fi
+  rm -f -- "$SOCKET_PATH"
+}
+
+# 用户凭证加密密钥：持久化到 TRIM_PKGVAR，保证重启后可解密；仅包用户可读（600）。
+ensure_encrypt_key() {
+  key_file="${TRIM_PKGVAR}/encrypt.key"
+  if [ ! -s "$key_file" ]; then
+    mkdir -p "$(dirname "$key_file")" || return 1
+    key="$(cat /proc/sys/kernel/random/uuid 2>/dev/null)$(cat /proc/sys/kernel/random/uuid 2>/dev/null)"
+    if [ -z "$key" ]; then report_failure "启动失败: 无法生成加密密钥（/proc/sys/kernel/random/uuid 不可用）"; return 1; fi
+    printf '%s' "$key" > "$key_file" || return 1
+    chmod 600 "$key_file" 2>/dev/null || true
+  fi
+  ENCRYPT_KEY="$(cat "$key_file" 2>/dev/null)"
+  if [ -z "$ENCRYPT_KEY" ]; then report_failure "启动失败: 加密密钥为空（$key_file）"; return 1; fi
+}
+
+start() {
+  if alive; then return 0; fi
+  NODE_BIN="$(resolve_node)" || return 1
+  if [ ! -x "$NODE_BIN" ]; then report_failure "启动失败: $NODE_BIN 不存在或不可执行"; return 1; fi
+  if [ ! -f "$SERVER_JS" ]; then report_failure "启动失败: $SERVER_JS 不存在"; return 1; fi
+  if [ -z "$DATA_DIR" ] && [ -z "${wizard_download_dir:-}" ]; then
+    report_failure "启动失败: TRIM_DATA_SHARE_PATHS 与 wizard_download_dir 均为空，无可用下载目录"; return 1
+  fi
+  ensure_encrypt_key || return 1
+  mkdir -p "$(dirname "$PID_FILE")" || return 1
+  if [ -L "$SOCKET_PATH" ]; then report_failure "启动失败: app.sock 是符号链接，拒绝写入"; return 1; fi
+  # 关键：不注入 PORT（否则服务监听 TCP 而非网关 Unix Socket）；静态资源由 Node 服务自行从 WWW_DIR 提供。
+  # wizard_download_dir / BIU_ENCRYPT_KEY 显式传给服务进程；下载目录边界校验由服务端完成。
+  WWW_DIR="${APP_ROOT}/www" \
+  TRIM_DATA_SHARE_PATHS="$DATA_DIR" GATEWAY_PREFIX="$GATEWAY_PREFIX" SOCKET_PATH="$SOCKET_PATH" \
+  wizard_download_dir="${wizard_download_dir:-}" BIU_ENCRYPT_KEY="$ENCRYPT_KEY" \
+    "$NODE_BIN" "$SERVER_JS" >> "$LOG_FILE" 2>&1 &
+  printf '%s\n' "$!" > "$PID_FILE"
+  i=0
+  while [ "$i" -lt 15 ]; do
+    if "$NODE_BIN" "$SERVER_JS" --healthcheck "$SOCKET_PATH" >/dev/null 2>&1; then return 0; fi
+    i=$((i + 1)); sleep 0.5
+  done
+  report_failure "启动失败: 15 次健康检查未通过（socket=$SOCKET_PATH，详见 $LOG_FILE）"
+  return 1
+}
+
+stop() {
+  if ! alive; then rm -f -- "$PID_FILE"; remove_socket || return 1; return 0; fi
+  pid="$(cat "$PID_FILE")"
+  kill -TERM "$pid" 2>/dev/null || true
+  i=0; while [ "$i" -lt 20 ]; do kill -0 "$pid" 2>/dev/null || break; i=$((i + 1)); sleep 0.5; done
+  if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; sleep 0.2; fi
+  rm -f -- "$PID_FILE"; remove_socket || return 1; return 0
+}
+
+case "$1" in
+  start) start ;;
+  stop) stop ;;
+  status) if alive; then exit 0; else exit 3; fi ;;
+  *) report_failure "未知命令: ${1:-}"; exit 1 ;;
+esac
+exit $?
