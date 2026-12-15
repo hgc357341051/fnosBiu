@@ -12,6 +12,7 @@
  *  因此本 adapter 传给后端的 useWbi/useCSRF 恒为 false，避免后端重复签名。
  */
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from "axios";
+import { API_BASE } from "../../common/gateway-base";
 
 function normalizeData(data: any): any {
   if (!data) return undefined;
@@ -56,7 +57,7 @@ export const biliProxyAdapter: AxiosAdapter = async config => {
 
   let res: Response;
   try {
-    res = await fetch("/api/bili/proxy", {
+    res = await fetch(`${API_BASE}/api/bili/proxy`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },

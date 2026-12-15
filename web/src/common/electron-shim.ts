@@ -8,9 +8,8 @@
  * 后端 API 契约见 fnos-biu/docs/ARCHITECTURE.md 第 5 节。
  */
 
-// 网关前缀兼容：后端可挂在根路径或 /app/biu 下。相对路径交给浏览器按当前 location 解析，
-// 由统一网关转发；这里统一使用以 / 开头的绝对路径（网关会保留/剥离前缀）。
-const API_BASE = ""; // 例如部署在非根路径时可设为 "/app/biu"
+// 网关前缀：生产包挂在 /app/biu 下，dev server 挂根路径（见 gateway-base.ts）。
+import { API_BASE } from "./gateway-base";
 
 const apiUrl = (path: string) => `${API_BASE}${path}`;
 
