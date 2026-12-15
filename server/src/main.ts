@@ -202,9 +202,6 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string
 async function bootstrap(): Promise<void> {
   const cfg = getConfig(); // 下载目录校验失败时抛错，由外层 catch 处理并 exit(1)
 
-  // 启动注入匿名风控 cookie（内部已吞掉可恢复错误）
-  await injectAuthCookie();
-
   const server = http.createServer((req, res) => {
     handleRequest(req, res, cfg).catch((err) => {
       console.error("[http] 未捕获的请求错误:", err);
@@ -212,9 +209,6 @@ async function bootstrap(): Promise<void> {
       else res.end();
     });
   });
-
-  setupWebSocket(server, cfg.gatewayPrefix);
-  getDownloadQueue(); // 恢复断点续传任务并广播 full
 
   prepareSocket(cfg.socketPath);
   server.on("error", (err) => {
@@ -224,6 +218,13 @@ async function bootstrap(): Promise<void> {
   server.listen(cfg.socketPath, () => {
     console.log(`[main] Biu音乐服务已启动 version=${VERSION} socket=${cfg.socketPath}`);
   });
+
+  // 关键：socket 先行监听（cmd/main 健康探活只认 socket 就绪）。
+  // 这些初始化绝不能阻塞 listen：注入匿名风控 cookie（内部吞掉可恢复错误，各 8s 超时）、
+  // WS 与断点续传恢复均放后台/监听后执行。
+  setupWebSocket(server, cfg.gatewayPrefix);
+  getDownloadQueue(); // 恢复断点续传任务并广播 full
+  void injectAuthCookie();
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {

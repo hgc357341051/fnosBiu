@@ -16,6 +16,11 @@ report_failure() {
   printf '%s\n' "$1" >&2
 }
 
+log_line() {
+  ts="$(date '+%Y-%m-%dT%H:%M:%S%z')"
+  printf '%s cmd/main: %s\n' "$ts" "$1" >> "$LOG_FILE" 2>/dev/null || true
+}
+
 # 按官方变量 TRIM_SYS_ARCH 优先、uname -m 兜底选择随包 Node 运行时。
 # 取值枚举未公开；aitishici 实测 x86_64 内核真机注入值为 x86，故纳入 x86。未知架构大声失败，绝不静默回落。
 match_arch() {
@@ -74,12 +79,25 @@ start() {
   wizard_download_dir="${wizard_download_dir:-}" BIU_ENCRYPT_KEY="$ENCRYPT_KEY" \
     "$NODE_BIN" "$SERVER_JS" >> "$LOG_FILE" 2>&1 &
   printf '%s\n' "$!" > "$PID_FILE"
+  log_line "服务进程已拉起 pid=$(cat "$PID_FILE")，等待 socket 就绪"
+  # 窗口 60×0.5s=30s：首次启动含 cookie 后台注入与磁盘 IO，7.5s 太紧（真机已复现超时误判）。
   i=0
-  while [ "$i" -lt 15 ]; do
-    if "$NODE_BIN" "$SERVER_JS" --healthcheck "$SOCKET_PATH" >/dev/null 2>&1; then return 0; fi
+  while [ "$i" -lt 60 ]; do
+    if "$NODE_BIN" "$SERVER_JS" --healthcheck "$SOCKET_PATH" >/dev/null 2>&1; then
+      log_line "socket 就绪，启动成功"
+      return 0
+    fi
+    # 进程中途退出：立即判死并附带日志尾部，避免傻等满窗口
+    if ! kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null; then
+      report_failure "启动失败: 服务进程已退出。日志尾部: $(tail -n 5 "$LOG_FILE" 2>/dev/null | tr '\n' ' | ')"
+      return 1
+    fi
     i=$((i + 1)); sleep 0.5
   done
-  report_failure "启动失败: 15 次健康检查未通过（socket=$SOCKET_PATH，详见 $LOG_FILE）"
+  # 窗口耗尽仍存活但 socket 未就绪：终止进程，不留孤儿
+  kill -TERM "$(cat "$PID_FILE")" 2>/dev/null || true
+  rm -f -- "$PID_FILE"
+  report_failure "启动失败: 30 秒内 socket 未就绪（socket=$SOCKET_PATH）。日志尾部: $(tail -n 5 "$LOG_FILE" 2>/dev/null | tr '\n' ' | ')"
   return 1
 }
 
