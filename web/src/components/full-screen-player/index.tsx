@@ -27,7 +27,7 @@ import { useGlassmorphism } from "./glassmorphism";
 import PageList from "./page-list";
 import FullScreenPlayerSettingsPanel from "./settings-panel";
 
-const platform = window.electron.getPlatform();
+const platform = window.electron?.getPlatform?.() ?? "linux";
 
 const FullScreenPlayer = () => {
   const isOpen = useModalStore(s => s.isFullScreenPlayerOpen);

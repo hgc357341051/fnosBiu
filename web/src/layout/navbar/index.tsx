@@ -12,7 +12,7 @@ import Search from "./search";
 import UserCard from "./user";
 import UserFeed from "./user-feed";
 
-const platform = window.electron.getPlatform();
+const platform = window.electron?.getPlatform?.() ?? "linux";
 
 const LayoutNavbar = () => {
   const user = useUser(s => s.user);
