@@ -3,9 +3,9 @@ import { pluginReact } from "@rsbuild/plugin-react";
 import { pluginSvgr } from "@rsbuild/plugin-svgr";
 
 // fnOS headless Web 版：已移除 pluginElectron（原会在 onAfterBuild 触发 electron-builder）
-// 生产构建固定挂在统一网关 /app/wood3n_biu 下，资源引用必须绝对路径（可用 BIU_ASSET_PREFIX 覆盖）；
-// 相对路径 "./" 在页面 URL /app/wood3n_biu（无尾斜杠）下会被解析到 /app/* 导致 404。
-const assetPrefix = process.env.BIU_ASSET_PREFIX ?? "/app/wood3n_biu/";
+// 生产构建固定挂在统一网关 /app/wood3n-biu 下，资源引用必须绝对路径（可用 BIU_ASSET_PREFIX 覆盖）；
+// 相对路径 "./" 在页面 URL /app/wood3n-biu（无尾斜杠）下会被解析到 /app/* 导致 404。
+const assetPrefix = process.env.BIU_ASSET_PREFIX ?? "/app/wood3n-biu/";
 
 export default defineConfig({
   output: {
