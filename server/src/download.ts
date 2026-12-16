@@ -1202,19 +1202,27 @@ class DownloadQueue {
     }
   }
 
+  /** p-queue 的 signal 在暂停/取消/分集展开时会以 AbortError 拒绝 add() 返回的
+   *  Promise；不接住就会成为 unhandled rejection，Node 22 默认直接终止整个服务。 */
+  private enqueue(core: DownloadCore, task: () => Promise<void>): void {
+    this.queue.add(task, { signal: core.abortSignal }).catch((err: unknown) => {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      console.error(`[download] 队列任务异常 (${core.id}):`, err);
+    });
+  }
+
   private queueTask(core: DownloadCore): void {
-    this.queue.add(
-      async () => {
-        await this.ensureVideoPages(core);
-        core.removeAllListeners("update");
-        core.on("update", (updateData) => {
-          this.pendingUpdates.set(core.id, updateData);
-          this.flushUpdates();
-        });
-        await core.start();
-      },
-      { signal: core.abortSignal },
-    );
+    this.enqueue(core, async () => {
+      await this.ensureVideoPages(core);
+      // 多分集展开时 ensureVideoPages 会取消父任务；被移除后绝不能再 start。
+      if (!this.taskMap.has(core.id)) return;
+      core.removeAllListeners("update");
+      core.on("update", (updateData) => {
+        this.pendingUpdates.set(core.id, updateData);
+        this.flushUpdates();
+      });
+      await core.start();
+    });
   }
 
   public pauseTask(id: string): void {
@@ -1232,18 +1240,16 @@ class DownloadQueue {
     const controller = new AbortController();
     core.abortSignal = controller.signal;
     this.controllerMap.set(id, controller);
-    this.queue.add(
-      async () => {
-        await this.ensureVideoPages(core);
-        core.removeAllListeners("update");
-        core.on("update", (updateData) => {
-          this.pendingUpdates.set(core.id, updateData);
-          this.flushUpdates();
-        });
-        await core.resume();
-      },
-      { signal: core.abortSignal },
-    );
+    this.enqueue(core, async () => {
+      await this.ensureVideoPages(core);
+      if (!this.taskMap.has(core.id)) return;
+      core.removeAllListeners("update");
+      core.on("update", (updateData) => {
+        this.pendingUpdates.set(core.id, updateData);
+        this.flushUpdates();
+      });
+      await core.resume();
+    });
   }
 
   public retryTask(id: string): void {

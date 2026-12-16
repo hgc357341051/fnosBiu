@@ -22,6 +22,13 @@ import { closeWebSocket, setupWebSocket } from "./ws";
 
 const VERSION = "1.0.0"; // 与 manifest.version 保持一致（bundle 后不依赖外部 package.json）
 
+// 兜底：Node 22 默认把未处理的 Promise rejection 当未捕获异常，直接结束进程，
+// 表现就是点「继续下载」后整个应用 502/退出。队列内 abort 已在 download.ts 消化，
+// 这里只记录其它漏网 rejection，保证 NAS 上的服务不因单个异步错误整体下线。
+process.on("unhandledRejection", (reason) => {
+  console.error("[main] unhandledRejection:", reason);
+});
+
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
