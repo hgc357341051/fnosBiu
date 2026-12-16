@@ -80,11 +80,16 @@ start() {
   # 关键：安装时 app/ 目录内容直接铺到 TRIM_APPDEST 根（官方 quick-start：app/server.py
   # 装机后即 ${TRIM_APPDEST}/server.py），故 server/ 与 www/ 都在 APPDEST 根下，不带 app/ 前缀。
   # 不注入 PORT（否则服务监听 TCP 而非网关 Unix Socket）；静态资源由 Node 服务自行从 WWW_DIR 提供。
-  # TRIM_DATA_ACCESSIBLE_PATHS（应用设置 → 可访问文件授权）与 BIU_ENCRYPT_KEY
+  # TRIM_DATA_SHARE_PATHS 原样透传全部路径；此前用 "$DATA_DIR"（仅首个）覆盖，
+  # 导致管理员在应用设置里追加的共享授权目录对服务端不可见。
+  # TRIM_API_TOKEN / TRIM_APPNAME 供服务端通过 Unix Socket 调用 fnOS 开放 API
+  # （trim.file.getSharedAccessibleFolders）查询运行期新增的共享授权；
+  # token 只在进程环境中传递，不写盘、不发给前端。BIU_ENCRYPT_KEY 同理。
   # 显式传给服务进程；下载目录优先取用户授权目录，边界校验由服务端完成。
   # v1.0.9 起移除安装向导（wizard_download_dir），下载目录统一由 Web 设置页管理。
   WWW_DIR="${APP_ROOT}/www" \
-  TRIM_DATA_SHARE_PATHS="$DATA_DIR" TRIM_DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}" \
+  TRIM_DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}" TRIM_DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}" \
+  TRIM_API_TOKEN="${TRIM_API_TOKEN:-}" TRIM_APPNAME="${TRIM_APPNAME:-wood3n_biu}" \
   GATEWAY_PREFIX="$GATEWAY_PREFIX" SOCKET_PATH="$SOCKET_PATH" \
   BIU_ENCRYPT_KEY="$ENCRYPT_KEY" \
     "$NODE_BIN" "$SERVER_JS" >> "$LOG_FILE" 2>&1 &

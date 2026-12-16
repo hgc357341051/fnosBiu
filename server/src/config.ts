@@ -14,6 +14,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { Readable } from "node:stream";
 
+import { getSharedAccessibleFolders } from "./trim-api";
+
 // esbuild 把 CJS 依赖（ws / tough-cookie 等）打进 ESM 单文件后，其动态 require
 // 需要一个全局 require。config 是 main 的第一个依赖，在这里注入可保证最先执行。
 if (typeof (globalThis as any).require === "undefined") {
@@ -266,7 +268,10 @@ export function validateDownloadPath(input: string, allowedRoots: string[]): str
   if (allowedRoots.length > 0) {
     const ok = allowedRoots.some((root) => isInside(resolved, root));
     if (!ok) {
-      throw new Error(`下载目录不在授权目录（TRIM_DATA_SHARE_PATHS）内: ${resolved}`);
+      throw new Error(
+        `下载目录不在授权目录内: ${resolved}。` +
+          `已授权目录 = data-share 共享目录 ∪ 可访问文件授权目录 ∪ 应用设置中授权的共享目录`,
+      );
     }
   }
   assertNoSymlinkEscape(resolved, allowedRoots.length > 0 ? allowedRoots : [resolved]);
@@ -358,8 +363,24 @@ export function getConfig(): AppConfig {
   return cached;
 }
 
-/** 供 PATCH /api/settings 复用的边界校验（返回规范化路径，失败抛错）。
- *  边界 = data-share 共享目录 ∪ 用户「可访问文件」授权目录。 */
-export function validateSettingsDownloadPath(input: string): string {
-  return validateDownloadPath(input, getConfig().authorizedRoots);
+/**
+ * 供 PUT /api/store/app-settings 与 PATCH /api/settings 复用的边界校验。
+ *
+ * 边界 = data-share 共享目录（TRIM_DATA_SHARE_PATHS）
+ *      ∪ 用户个人授权目录（TRIM_DATA_ACCESSIBLE_PATHS）
+ *      ∪ 管理员在「应用设置 → 授权目录」添加的应用共享授权目录。
+ *
+ * 第三项不能从环境变量读：TRIM_DATA_SHARE_PATHS 只来自 config/resource 的静态声明，
+ * 运行期新增的共享授权必须通过开放 API trim.file.getSharedAccessibleFolders 查询。
+ * 查询失败时降级为前两项，不静默放行任意路径。
+ */
+export async function validateSettingsDownloadPath(input: string): Promise<string> {
+  const roots = [...getConfig().authorizedRoots];
+  try {
+    const shared = await getSharedAccessibleFolders();
+    for (const p of shared) roots.push(path.resolve(p));
+  } catch (err) {
+    warn(`查询应用共享授权目录失败，仅使用环境变量授权边界: ${(err as Error).message}`);
+  }
+  return validateDownloadPath(input, [...new Set(roots)]);
 }

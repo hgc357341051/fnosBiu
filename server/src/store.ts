@@ -269,7 +269,7 @@ export async function handleStoreRoute(ctx: RouteContext): Promise<HandlerResult
         const incomingPath = incomingSettings.downloadPath;
         if (incomingPath !== undefined && incomingPath !== "") {
           try {
-            incomingSettings.downloadPath = validateSettingsDownloadPath(String(incomingPath));
+            incomingSettings.downloadPath = await validateSettingsDownloadPath(String(incomingPath));
           } catch (err) {
             console.error("[store] app-settings.downloadPath 校验失败:", err);
             return { status: 400, body: { error: (err as Error).message } };

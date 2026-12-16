@@ -30,7 +30,7 @@ export async function handleSettingsRoute(ctx: RouteContext): Promise<HandlerRes
 
   if (incoming.downloadPath !== undefined) {
     try {
-      next.downloadPath = validateSettingsDownloadPath(String(incoming.downloadPath));
+      next.downloadPath = await validateSettingsDownloadPath(String(incoming.downloadPath));
     } catch (err) {
       console.error("[settings] downloadPath 校验失败:", err);
       return { status: 400, body: { error: (err as Error).message } };
