@@ -8,7 +8,7 @@
  * 后端 API 契约见 fnos-biu/docs/ARCHITECTURE.md 第 5 节。
  */
 
-// 网关前缀：生产包挂在 /app/biu 下，dev server 挂根路径（见 gateway-base.ts）。
+// 网关前缀：生产包挂在 /app/wood3n_biu 下，dev server 挂根路径（见 gateway-base.ts）。
 import { API_BASE } from "./gateway-base";
 
 const apiUrl = (path: string) => `${API_BASE}${path}`;

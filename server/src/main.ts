@@ -280,8 +280,8 @@ function prepareSocket(socketPath: string): void {
 
 async function handleRequest(req: IncomingMessage, res: ServerResponse, cfg: AppConfig): Promise<void> {
   const requestUrl = new URL(req.url ?? "/", "http://localhost");
-  // 无尾斜杠的挂载前缀归一化到带斜杠（/app/biu -> /app/biu/），保证页面上
-  // 任何残留的相对路径都以 /app/biu/ 为基准解析，而非丢失末段
+  // 无尾斜杠的挂载前缀归一化到带斜杠（/app/wood3n_biu -> /app/wood3n_biu/），保证页面上
+  // 任何残留的相对路径都以 /app/wood3n_biu/ 为基准解析，而非丢失末段
   if (cfg.gatewayPrefix && requestUrl.pathname === cfg.gatewayPrefix) {
     res.writeHead(302, { Location: `${cfg.gatewayPrefix}/` });
     res.end();

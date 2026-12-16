@@ -11,7 +11,7 @@
 
 上游 biu 是一个 Electron 桌面音乐客户端。本仓库把它改造为可在飞牛 fnOS 上运行的原生应用：
 
-- 去掉 Electron/GUI，改为纯 Node 服务，监听 Unix Socket，经飞牛统一网关（`/app/biu`）访问；
+- 去掉 Electron/GUI，改为纯 Node 服务，监听 Unix Socket，经飞牛统一网关（`/app/wood3n_biu`）访问；
 - 保留搜索、播放、歌单、歌词等业务前端，浏览器请求经后端代理转发到 B 站（解决 CORS 与 Cookie 注入）；
 - 下载目录支持三种方式（可组合）：安装向导填写 `/vol*` 绝对路径；**推荐**在「应用设置 → 可访问文件」中添加自己的文件夹并授予读写（系统经 `TRIM_DATA_ACCESSIBLE_PATHS` 注入）；或直接使用系统共享目录 `biu/music`。也可在应用 Web 设置页随时修改。下载走上游的分块并发 + 断点续传 + ffmpeg 转封装逻辑。
 

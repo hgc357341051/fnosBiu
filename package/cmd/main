@@ -4,7 +4,7 @@
 LOG_FILE="${TRIM_PKGVAR}/app.log"
 PID_FILE="${TRIM_PKGVAR}/app.pid"
 DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
-GATEWAY_PREFIX="${GATEWAY_PREFIX:-/app/biu}"
+GATEWAY_PREFIX="${GATEWAY_PREFIX:-/app/wood3n_biu}"
 SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 APP_ROOT="${TRIM_APPDEST}"
 SERVER_JS="${APP_ROOT}/server/biu-server.mjs"

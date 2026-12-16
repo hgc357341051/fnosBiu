@@ -155,7 +155,7 @@ export interface AppConfig {
   wwwDir: string;
   /** Unix Socket 路径（不监听 TCP） */
   socketPath: string;
-  /** 统一网关前缀，如 /app/biu */
+  /** 统一网关前缀，如 /app/wood3n_biu */
   gatewayPrefix: string;
   /** user-login-info 的 AES-256-GCM 主密钥 */
   encryptKey: string;
@@ -303,7 +303,7 @@ function resolveDownloadDir(dataSharePaths: string[], accessiblePaths: string[])
 }
 
 function normalizePrefix(raw: string): string {
-  if (!raw) return "/app/biu";
+  if (!raw) return "/app/wood3n_biu";
   let p = raw.trim();
   if (!p.startsWith("/")) p = "/" + p;
   p = p.replace(/\/+$/, "");
