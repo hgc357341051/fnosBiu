@@ -8,7 +8,7 @@ import { persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 
 import { getPlayModeList, PlayMode } from "@/common/constants/audio";
-import { getAudioUrl, getDashUrl, isUrlValid } from "@/common/utils/audio";
+import { getAudioUrl, getDashUrl, isUrlValid, toPlayableAudioUrl } from "@/common/utils/audio";
 import { beginPlayReport, endPlayReport, reportHeartbeat } from "@/common/utils/play-report";
 import { stripHtml } from "@/common/utils/str";
 import { formatUrlProtocol } from "@/common/utils/url";
@@ -207,6 +207,12 @@ const createAudio = (): HTMLAudioElement => {
 
 export const audio = createAudio();
 
+/** 统一设置播放源：远程 CDN 走同源代理，本地文件原样播放。 */
+const setAudioSrc = (url?: string): void => {
+  const next = toPlayableAudioUrl(url);
+  if (audio.src !== next) audio.src = next;
+};
+
 const updatePlaybackState = () => {
   if ("mediaSession" in navigator) {
     navigator.mediaSession.playbackState = audio.paused ? "paused" : "playing";
@@ -283,8 +289,8 @@ export const usePlayList = create<State & Action>()(
         const { playId, list } = get();
         const currentPlayItem = list.find(item => item.id === playId);
         if (currentPlayItem?.source === "local" && currentPlayItem?.audioUrl) {
-          if (audio.src !== currentPlayItem.audioUrl) {
-            audio.src = currentPlayItem.audioUrl;
+          if (audio.src !== toPlayableAudioUrl(currentPlayItem.audioUrl)) {
+            setAudioSrc(currentPlayItem.audioUrl);
           }
           const currentTime = usePlayProgress.getState().currentTime;
           if (typeof currentTime === "number" && currentTime > 0) {
@@ -293,8 +299,8 @@ export const usePlayList = create<State & Action>()(
           return;
         }
         if (isUrlValid(currentPlayItem?.audioUrl)) {
-          if (audio.src !== currentPlayItem.audioUrl) {
-            audio.src = currentPlayItem.audioUrl;
+          if (audio.src !== toPlayableAudioUrl(currentPlayItem.audioUrl)) {
+            setAudioSrc(currentPlayItem.audioUrl);
           }
           const currentTime = usePlayProgress.getState().currentTime;
           if (typeof currentTime === "number" && currentTime > 0) {
@@ -306,8 +312,8 @@ export const usePlayList = create<State & Action>()(
         if (currentPlayItem?.type === "mv" && currentPlayItem?.bvid && currentPlayItem?.cid) {
           const mvPlayData = await getDashUrl(currentPlayItem.bvid, currentPlayItem.cid);
           if (mvPlayData?.audioUrl) {
-            if (audio.src !== mvPlayData.audioUrl) {
-              audio.src = mvPlayData.audioUrl;
+            if (audio.src !== toPlayableAudioUrl(mvPlayData.audioUrl)) {
+              setAudioSrc(mvPlayData.audioUrl);
               const currentTime = usePlayProgress.getState().currentTime;
               if (typeof currentTime === "number") {
                 audio.currentTime = currentTime;
@@ -337,8 +343,8 @@ export const usePlayList = create<State & Action>()(
         if (currentPlayItem?.type === "audio" && currentPlayItem?.sid) {
           const musicPlayData = await getAudioUrl(currentPlayItem.sid);
           if (musicPlayData?.audioUrl) {
-            if (audio.src !== musicPlayData.audioUrl) {
-              audio.src = musicPlayData.audioUrl;
+            if (audio.src !== toPlayableAudioUrl(musicPlayData.audioUrl)) {
+              setAudioSrc(musicPlayData.audioUrl);
               const currentTime = usePlayProgress.getState().currentTime;
               if (typeof currentTime === "number") {
                 audio.currentTime = currentTime;
@@ -993,7 +999,7 @@ async function refreshCurrentAudioSource(): Promise<boolean> {
     if (playItem.type === "mv" && playItem.bvid && playItem.cid) {
       const mvPlayData = await getDashUrl(playItem.bvid, playItem.cid);
       if (mvPlayData?.audioUrl) {
-        audio.src = mvPlayData.audioUrl;
+        setAudioSrc(mvPlayData.audioUrl);
         usePlayList.setState(state => {
           const listItem = state.list.find(item => item.id === state.playId);
           if (listItem) {
@@ -1010,7 +1016,7 @@ async function refreshCurrentAudioSource(): Promise<boolean> {
     if (playItem.type === "audio" && playItem.sid) {
       const musicPlayData = await getAudioUrl(playItem.sid);
       if (musicPlayData?.audioUrl) {
-        audio.src = musicPlayData.audioUrl;
+        setAudioSrc(musicPlayData.audioUrl);
         usePlayList.setState(state => {
           const listItem = state.list.find(item => item.id === state.playId);
           if (listItem) {
@@ -1033,7 +1039,7 @@ async function refreshCurrentAudioSource(): Promise<boolean> {
 }
 
 function resetAudioAndPlay(url: string) {
-  audio.src = url;
+  setAudioSrc(url);
   audio.currentTime = 0;
   audio.load();
   void playAudioSafely();

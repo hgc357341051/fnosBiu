@@ -7,6 +7,7 @@ import { useUser } from "@/store/user";
 
 import { audioQualitySort } from "../constants/audio";
 import { VideoFnval } from "../constants/video";
+import { API_BASE } from "../gateway-base";
 import { getUrlParams } from "./url";
 
 function sortAudio(audio: DashAudio[]) {
@@ -118,6 +119,19 @@ export const getAudioUrl = async (sid: number | string) => {
     audioCodecs: isFlac ? "flac" : "",
     isLossless: isFlac,
   };
+};
+
+/**
+ * 把 B站 CDN 音频地址改写成同源代理地址。
+ * 浏览器直连 .m4s 会因上游要求 bilibili.com 的 Referer/Origin 而 CORS/403；
+ * 服务端 /api/media/proxy 会带浏览器头转发并保留 Range 支持。
+ * 本地文件 / blob / data 地址保持原样。
+ */
+export const toPlayableAudioUrl = (url?: string): string => {
+  if (!url) return "";
+  if (/^(file|blob|data):/i.test(url)) return url;
+  if (!/^https?:\/\//i.test(url)) return url;
+  return `${API_BASE}/api/media/proxy?url=${encodeURIComponent(url)}`;
 };
 
 /** URL是否有效 */

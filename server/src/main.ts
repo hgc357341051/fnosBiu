@@ -16,6 +16,7 @@ import { handleBiliProxy } from "./bili-proxy";
 import { flushCookieJar, injectAuthCookie, handleCookieRoute, stopCookieTimers } from "./cookie";
 import { getDownloadQueue, handleDownloadRoute, probeFfmpeg } from "./download";
 import { handleLyricsRoute } from "./lyrics";
+import { handleMediaProxy } from "./media-proxy";
 import { handleSettingsRoute } from "./settings";
 import { handleStoreRoute } from "./store";
 import { closeWebSocket, setupWebSocket } from "./ws";
@@ -309,6 +310,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, cfg: App
     sendJson(res, 200, { version: VERSION });
     return;
   }
+  // B站 CDN 音频流：浏览器直连会 CORS/403，必须由服务端带 bilibili Referer 转发并支持 Range。
+  if (await handleMediaProxy(req, res, requestUrl, pathname)) return;
   // FFmpeg 生效状态：设置页展示当前实际使用的路径/版本/来源（v1.0.7）
   if (pathname === "/api/system/ffmpeg" && method === "GET") {
     sendJson(res, 200, await probeFfmpeg());
