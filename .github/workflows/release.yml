@@ -226,5 +226,8 @@ jobs:
               dist/biu-all-*.fpk
           else
             gh release upload "$RELEASE_TAG" dist/biu-all-*.fpk --clobber
+            # 历史遗留的 draft release 不会因 --clobber 自动转正，必须显式发布，
+            # 否则同名 tag 重跑后「最新发布」仍停留在旧版本。
+            gh release edit "$RELEASE_TAG" --draft=false
           fi
           gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'
