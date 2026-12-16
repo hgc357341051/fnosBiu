@@ -57,7 +57,7 @@ node scripts/bundle_server.mjs   # → app/server/biu-server.mjs
 
 # 3) 手动把 web/dist/web 拷到 package/app/www，Node 运行时放到 package/app/server/runtime 后：
 fnpack build --nosign -d package  # 仅本地调试，不能上架
-appcenter-cli install-fpk biu.fpk
+appcenter-cli install-fpk wood3n_biu.fpk
 ```
 
 `--nosign` 包仅用于本地调试，官方开发者平台拒收。正式包走 CI 签名流程。

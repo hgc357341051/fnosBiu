@@ -171,13 +171,18 @@ jobs:
       - name: fnpack 签名打包（-d package 干净包目录）
         run: |
           set -euo pipefail
-          rm -f biu.fpk
+          # fnpack 产物名跟随 manifest appname（改名后不再是 biu.fpk），从 manifest 读取避免漂移。
+          APPNAME="$(sed -n 's/^appname=//p' package/manifest | head -n 1)"
+          [ -n "$APPNAME" ] || { echo "manifest 缺少 appname，无法确定 fnpack 产物名" >&2; exit 1; }
+          FPK_FILE="${APPNAME}.fpk"
+          echo "fnpack 预期产物: $FPK_FILE"
+          rm -f "$FPK_FILE"
           # -d package 以干净包目录打包：package/ 下 manifest + cmd/config/wizard/ICON + app/。
           # 必须以 package 为打包目录，否则 web/node_modules 与 server 源码会打进 fpk。
           fnpack build --key "$RUNNER_TEMP/developer.key" --cert "$RUNNER_TEMP/developer.crt" -d package
-          test -s biu.fpk
+          test -s "$FPK_FILE"
           mkdir -p dist
-          mv biu.fpk "dist/biu-all-${VERSION}.fpk"
+          mv "$FPK_FILE" "dist/biu-all-${VERSION}.fpk"
 
       # ---------- 产物校验（签名三件套 + 静态资源 + Node 服务 + 双架构运行时） ----------
       - name: 校验产物
