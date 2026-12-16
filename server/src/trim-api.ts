@@ -35,7 +35,7 @@ export function callTrimApi<T = any>(req: string, data: Record<string, any> = {}
   if (!token) return Promise.reject(new Error("TRIM_API_TOKEN 未注入到服务进程"));
 
   const socketPath = process.env.TRIM_API_SOCKET?.trim() || DEFAULT_API_SOCKET;
-  const appName = process.env.TRIM_APPNAME?.trim() || "wood3n_biu";
+  const appName = process.env.TRIM_APPNAME?.trim() || "wood3n-biu";
   const reqId = `${Date.now()}-${++seq}`;
   const payload = JSON.stringify({ reqId, req, appName, data });
 
