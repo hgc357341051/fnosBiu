@@ -15,5 +15,5 @@ ctl_stop=true
 checkport=false
 disable_authorization_path=false
 desktop_uidir=ui
-desktop_applaunchname=biu.main
+desktop_applaunchname=wood3n_biu.main
 changelog=1.0.0 首发：B站音乐资源库 + 自动下载到指定目录
