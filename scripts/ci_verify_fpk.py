@@ -135,16 +135,14 @@ def main() -> int:
           bool(vm) and vm.group(1) == args.version,
           f"(包内={vm.group(1) if vm else 'MISSING'})")
 
-    # desc 完整性：fnpack 把 manifest 规范化为 `desc<空格填充>= value`，
-    # 用 \s* 匹配键后填充空格。若使用 data URI 赞赏码，分号截断会让赞赏码消失。
+    # desc 完整性：fnpack 把 manifest 规范化为 `desc<空格填充>= value`。
+    # 应用介绍不得嵌入 data:image 或 base64 图片数据，只允许公开 https 图片 URL。
     dm = re.search(r"(?m)^desc\s*=\s*(.+)$", man)
     desc = dm.group(1) if dm else ""
-    if "data:image" in desc:
-        check("desc 含完整 data URI（未被分号截断）",
-              ";base64," in desc and len(desc) > 16000, f"(len={len(desc)})")
-    else:
-        # ARCHITECTURE.md §8 允许赞赏码退化为 README/关于页，desc 为文字。
-        check("desc 非空（文字形态，未使用 data URI）", len(desc.strip()) > 0, f"(len={len(desc)})")
+    check("desc 非空", len(desc.strip()) > 0, f"(len={len(desc)})")
+    check("desc 不包含内嵌图片数据",
+          "data:image" not in desc.lower() and ";base64," not in desc.lower(),
+          f"(len={len(desc)})")
 
     # 外层 cmd/* 生命周期脚本 0755。
     bad = [f"{m.name}={oct(m.mode & 0o777)}" for m in outer.getmembers()

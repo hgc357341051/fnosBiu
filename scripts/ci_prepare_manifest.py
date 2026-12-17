@@ -5,10 +5,9 @@
 manifest 位于 package/manifest（ROOT 为仓库根）。
 
 关键约束（不可违反）：
-- desc 行可能是反引号包裹的 ~16KB data URI（赞赏码），内含 `;base64` 分号
-  与图片字节。fnpack 的 INI 解析器会把未包裹的分号当注释；绝不能重写/
-  去引号/改写成双引号。本脚本只按行匹配 ^version=，其余行（尤其 desc）
-  原样保留。
+- desc 行使用反引号包裹 HTML；应用介绍不得嵌入 data:image/base64。
+  本脚本只按行匹配 ^version=，其余行（尤其 desc）原样保留。
+  赞赏码等图片必须使用公开可访问的 https 图片 URL。
 - 必须在前端 build 之前调用（若前端构建读取 manifest 注入版本号，顺序反了
   会烧进错误版本）。
 
@@ -66,12 +65,8 @@ def main() -> int:
 
     desc_check = next((ln for ln in check.splitlines() if ln.startswith("desc")), "")
     ck("desc 行与改写前逐字一致（反引号 data URI 未损坏）", desc_check == desc_before)
-    # 若 desc 使用 data URI 赞赏码，提示完整性（不强制：ARCHITECTURE.md §8 允许
-    # 赞赏码走 README/关于页，desc 退化为文字）。但一旦用了 data URI，必须含 ;
-    # base64 且足够长，否则说明被分号截断。
-    if "data:image" in desc_check:
-        ck("desc data URI 完整（含 ;base64 且长度 > 16000）",
-           ";base64," in desc_check and len(desc_check) > 16000)
+    ck("desc 不包含 data:image/base64 内嵌图片",
+       "data:image" not in desc_check.lower() and ";base64," not in desc_check.lower())
 
     return 0 if ok else 1
 
